@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+- Added **global usage bars** (non-destructive list slots, no shipped UI shadowed):
+  - `sidebar.footer.action` (`id: kimi-work-usage-bar`): compact usage bar next to the native Settings button in the left sidebar footer — shows `Kimi <remaining%>` with a color-coded credit bar (green > 40%, amber 15–40%, red < 15%), or a compact icon + mini bar when the left sidebar is collapsed (`wide: false`).
+  - `conversation.composer.dock` (`id: kimi-work-usage-bar`): inline status pill below the chat composer beside DSH's native usage pill — shows `Kimi <remaining%>` credit bar plus today's connector token volume and a blue activity dot while turns/swarms are running.
+  - Clicking either bar opens the new right-sidebar **Kimi Usage** tab.
+- Added **right-sidebar Kimi Usage tab** (`sidebarRightTabs.register` + `sidebar.right.pane.tab` + `sidebar.right.pane.tab.title` with guide icon, locale-aware title, and graceful fallback when optional services are unavailable):
+  - **Usage bars**: subscription credit remaining, Kimi Code allowance remaining (when reported), 5-hour rate-limit window/reset, daily token budget progress, and Today / 7d / 30d token volume bars.
+  - **Billing & plan**: plan title, active subscription status, membership tier, price, period start/end, next billing time, booster wallet balance and monthly spend/limit bar, DeepSeek API balances (when configured), and sanitized scalar commercial-limit chips (sensitive keys filtered).
+  - **Account & connection status**: Kimi account session signed-in state, local daemon connection status, endpoint URL, PID / agent ID, protocol version, exposed model count, active turns, linked session count, and active swarm runs — plus amber warnings/errors box.
+  - **Token usage**: today / 7d / 30d / all-time stat cards and top-5 model bars.
+- Extended `GET /plugins/dsh-kimi-work-connector/api/usage` to also return a compact, sanitized `status` object (connection, endpoint URL/PID/agentId/source, protocol, model count, active turns, mapped session count, last error — `shareDir` omitted) and up to 5 `activeSwarms` summaries; `?probe=1` requests a live daemon probe on manual refresh.
+- Added 3 tests (slot registration, rendered billing/credit/status fields, ratio clamping, click-to-open, sensitive key filtering, offline/optional-service degradation, and `/api/usage` status/activeSwarms payload). 56/56 passing on Node 24.22 and Node 25.9.
+
 ## 0.4.3
 
 - Formatted `kimi_swarm` card text bodies (`lib/client.js`): Judge synthesis, per-round outputs, and single-turn worker outputs now render lightweight Markdown (headings, `**bold**`, inline `` `code` ``, bullet lists, horizontal rules) as native React elements instead of showing raw `##` / `**` markers. Pure `createElement` rendering — no `dangerouslySetInnerHTML` or external dependencies.

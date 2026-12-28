@@ -204,3 +204,47 @@ test('usage HTTP routes return credit and token summaries, support force refresh
   assert.equal(JSON.parse(okReset.body).ok, true);
   assert.equal(resetCalls, 1);
 });
+
+test('usage HTTP route returns summary, credits, sanitized bridge status and active swarms', async () => {
+  const webCtx = makeWebCtx();
+  const calls = { force: [], probe: [] };
+  registerConnectorRoutes(webCtx, {
+    bridge: {
+      async getStatus(opts) {
+        calls.probe.push(Boolean(opts && opts.probe));
+        return {
+          connected: true,
+          connecting: false,
+          endpoint: { url: 'ws://127.0.0.1:50518/control', pid: 4242, agentId: 'main', source: 'lock', shareDir: '/secret/path' },
+          protocolVersion: 3,
+          models: [{ model: 'k3-agent' }, { model: 'k2.5' }],
+          activeTurns: [{ sessionId: 's1' }],
+          lastError: null
+        };
+      }
+    },
+    store: { public: () => ({}), get: () => ({}), sessionSummary: () => [{ sessionKey: 'a' }, { sessionKey: 'b' }] },
+    credits: { async getCredits(_s, opts) { calls.force.push(Boolean(opts && opts.force)); return { ok: true, credit: { remainingPercent: 68 } }; } },
+    usage: { summary: () => ({ today: { totalTokens: 123 } }) },
+    swarms: { list: ({ activeOnly }) => [{ runId: 'r1', activeOnly }] }
+  });
+
+  const route = webCtx.routes.get(`${ROUTE_PREFIX}/usage`);
+  const res = await invoke(route, { url: `${ROUTE_PREFIX}/usage?refresh=1&probe=1` });
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.ok, true);
+  assert.equal(body.usage.today.totalTokens, 123);
+  assert.equal(body.credits.credit.remainingPercent, 68);
+  assert.equal(body.status.connected, true);
+  assert.equal(body.status.modelCount, 2);
+  assert.deepEqual(body.status.models, ['k3-agent', 'k2.5']);
+  assert.equal(body.status.activeTurns, 1);
+  assert.equal(body.status.mappedSessions, 2);
+  assert.equal(body.status.endpoint.pid, 4242);
+  assert.equal(body.status.endpoint.shareDir, undefined, 'shareDir omitted from compact status');
+  assert.equal(body.activeSwarms.length, 1);
+  assert.equal(body.activeSwarms[0].activeOnly, true);
+  assert.deepEqual(calls.force, [true]);
+  assert.deepEqual(calls.probe, [true]);
+});

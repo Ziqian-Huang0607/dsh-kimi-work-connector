@@ -6,6 +6,18 @@
 
 ## 功能一览
 
+- **Token 用量、额度追踪与预算控制（v0.4.0+）**：
+  - **精确到单轮的 Token 计量**：通过 Kimi 官方 `conversations.getContextStatus` 在每轮前后读取 `usage.total` 并计算差值（`inputOther` / `inputCacheRead` / `inputCacheCreation` / `output` / `totalTokens`），已在真实会话中与 `usage.currentTurn` 逐 Token 核对一致。同时返回实时**上下文占用率**（`contextUsage` / `remainingContextTokens`）。仅在守护进程计数不可达时才使用字符估算并明确标记 `estimated: true`。
+  - **覆盖所有调用入口**：`kimi_work_ask`、`kimi_swarm`（worker、重试与综合总结）、`subagent_kimi_work` 以及 `kimi-work` 聊天模型适配器都会计入 `$DSH_HOME/kimi-work-connector/usage-ledger.json`（权限 `0600`）。**隐私**：账本只保存 Token 计数、模型名、来源标签、运行 ID、耗时与时间戳——绝不保存提示词正文、回复正文或任何凭据。
+  - **官方订阅额度查询**（使用本地守护进程会话令牌调用 Kimi 官方会员接口）：
+    - 订阅额度**剩余百分比**与已用百分比（官方接口返回的是 `amountUsedRatio` 比例而非绝对额度数值）、额度周期结束时间、套餐名称与订阅周期、**5 小时限速窗口及重置时间**、**加油包钱包 ¥ 余额**（含本月已用/月度上限）。
+    - 可选 **DeepSeek API 余额**：设置 `DEEPSEEK_API_KEY` 环境变量后查询 `api.deepseek.com/user/balance`；使用 OAuth 登录且未配置 API Key 时界面会如实提示，不编造数字。
+    - 默认 60 秒缓存（`creditRefreshSeconds` 可调 15–3600 秒）；访问令牌只在内存中短暂使用，不写盘、不打印日志、不通过任何工具或 HTTP 接口返回，HTTPS 请求禁止重定向（`redirect: "error"`），钱包字段剔除 `id`/`userId`。
+  - **Token 预算控制**：`dailyTokenBudget`（每日总预算）、`swarmTokenBudget`（单次蜂群默认预算）以及 `kimi_swarm` 单次调用的 `token_budget` 参数（0 = 不限）。在**派发新任务/下一波次之前以及综合总结之前**检查：正在执行的一轮允许正常收尾（避免文件写一半），超预算后取消剩余排队任务并跳过 synthesis，运行以 `cancelled` + `budgetExceeded: true` 结束并附带明确原因。
+  - **新工具 `kimi_work_usage`**（第 8 个工具）：DeepSeek 可在发起大型蜂群前先查询当前套餐额度、各周期 Token 消耗（今日 / 7 天 / 30 天 / 累计 / 按模型 / 按入口）或某个 `run_id` 的具体 Token 消耗。参数：`include_credits`、`refresh_credits`、`run_id`。
+  - **设置页实时卡片**：在 **设置 → Kimi Work** 新增「额度与 Token 用量」卡片（套餐额度进度条、钱包余额、4 个时间维度统计卡、Top 模型与来源拆分、预算进度、手动刷新与清零按钮），蜂群看板同时展示每次运行和每个 worker 的 Token 用量。
+  - **统计口径说明**：精确计数覆盖 v0.4.0 加载后经由本连接器发起的轮次，不回溯历史 Kimi 侧边栏对话；领队内部由 Kimi 原生派生的 subagent 消耗，以守护进程是否将其汇总进该会话 `usage.total` 为准。
+
 - **Kimi Swarm 多智能体编排（v0.3.0+）**：在 DeepSeek 的一轮对话里指挥一整支 Kimi 智能体团队。
   - **五种模式**：
     - `parallel`：受并发上限约束的并行扇出 + 可选综合总结（synthesis）。
@@ -22,7 +34,7 @@
 - **3 个新 Swarm 工具 + 实时聊天卡片 + 运行看板**：
   | 工具 | 作用 |
   |---|---|
-  | `kimi_swarm` | 启动一个 swarm 并等待结果（或传 `background: true` 立即返回 `runId` 后台运行）。支持 `mode`、`prompt`/`goal`、`tasks`（`id`、`prompt`、`role`、`model`、`thinking`、`depends_on`、`stage`、`instructions`）、`workers`/`roles` 简写、`rounds`、`concurrency`（1–16）、`retries`（0–3）、`timeout_ms`（30s–1800s）、`synthesis`/`synthesis_instructions`/`synthesis_model`/`synthesis_thinking`、`permission_mode`、`model`、`thinking`、`workspace`、`fork_from`（上下文分叉）、`keep_conversations`、`background`。 |
+  | `kimi_swarm` | 启动一个 swarm 并等待结果（或传 `background: true` 立即返回 `runId` 后台运行）。支持 `mode`、`prompt`/`goal`、`tasks`（`id`、`prompt`、`role`、`model`、`thinking`、`depends_on`、`stage`、`instructions`）、`workers`/`roles` 简写、`rounds`、`concurrency`（1–16）、`retries`（0–3）、`timeout_ms`（30s–1800s）、`synthesis`/`synthesis_instructions`/`synthesis_model`/`synthesis_thinking`、`permission_mode`、`model`、`thinking`、`workspace`、`fork_from`（上下文分叉）、`token_budget`（0 = 不限）、`keep_conversations`、`background`。 |
   | `kimi_swarm_status` | 按 `run_id` 获取完整实时结果（每个 worker 状态、流式文本、原生 subagent 状态、综合结论），或不传 `run_id` 列出最近/正在运行的 swarm（`active_only`、`limit`）。 |
   | `kimi_swarm_control` | `action: "steer"` 向运行中的 worker 发送中途指令（多个 worker 同时运行时需指定 `agent_id`）；`action: "cancel"` 取消整个 swarm 或指定 `agent_id`。 |
   - **聊天内实时工具卡片**：为 `kimi_swarm` 注册了 `tool.call.toolview` 专属卡片，展示运行状态、进度条、综合/裁判结论、可折叠的各 worker 输出以及 Kimi 原生子智能体状态，运行期间每 2 秒自动刷新（若客户端不加载自定义卡片，仍会正常显示 Markdown 结果）。
@@ -35,7 +47,7 @@
 - **原生 `kimi-work` 子智能体提供方 + `subagent_kimi_work` 工具**：
   - 在 `ctx.subagents` 上注册 `kimi-work`，支持 `agentOptions`（DSH 调用时传的 `model`、`reasoningEffort` 会映射到 Kimi 的 `modelAlias`、`thinkingLevel`）。
   - 通过官方 `@deepseek-ai/dsh-tool-subagent` 暴露委派工具 `subagent_kimi_work`（参数 `prompt` + 简短 `description`）。
-- **单智能体工具**：`kimi_work_ask`、`kimi_work_status`、`kimi_work_conversations`、`kimi_work_cancel`（用法同 v0.2.0）。
+- **单智能体与统计工具**：`kimi_work_ask`、`kimi_work_status`、`kimi_work_conversations`、`kimi_work_cancel`、`kimi_work_usage`（查询额度与 Token 用量）。
 
 ### 为什么比原版 Kimi Work 更强
 
@@ -43,6 +55,8 @@
 - **显式拓扑而非扁平委派**：原版 `agentSwarm` 只由单个模型临时扁平委派子任务；这里支持声明式 `depends_on` DAG 汇聚、多轮匿名互评 + 裁判裁决、多阶段流水线。
 - **跨应用外部中途介入**：由 DeepSeek（或你在看板中）在 Kimi worker 执行中途 steer 纠偏、单独取消某个分支。
 - **多领队原生 Swarm 叠加**：`mode: "native"` 可同时派出多个领队，每个领队内部再跑 Kimi 原生 `agentSwarm`，并把子智能体进度实时汇总到 DeepSeek。
+
+> 后续规划与脑洞清单见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
 
 ## 前置条件
 
@@ -58,7 +72,7 @@
 1. 打开 **DeepSeek Harness → 插件（Plugins）→ 添加插件（Add plugin）**。
 2. 粘贴下面任一地址并确认安装：
    - Release 预构建压缩包（推荐）：
-     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.3.0/dsh-kimi-work-connector-0.3.0.tgz`
+     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.4.0/dsh-kimi-work-connector-0.4.0.tgz`
    - GitHub 仓库地址：
      `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector`
      或 `github:Ziqian-Huang0607/dsh-kimi-work-connector`
@@ -67,7 +81,7 @@
 ### 方式 B：使用 DSH 命令行
 
 ```bash
-dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.3.0/dsh-kimi-work-connector-0.3.0.tgz
+dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.4.0/dsh-kimi-work-connector-0.4.0.tgz
 # 或直接从 GitHub 源码安装：
 dsh plugin --profile desktop add github:Ziqian-Huang0607/dsh-kimi-work-connector
 ```

@@ -2,9 +2,21 @@
 
 English | [中文](./README.zh.md)
 
-Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local **Kimi Work** app (`Kimi.app` / daimon). It is a native DSH bundle plugin with **Kimi models directly in the chat model selector**, a prebuilt Settings page, model-facing tools, a native `kimi-work` subagent provider, and **Kimi Swarm** — cross-model multi-agent orchestration (parallel fan-out, dependency DAGs, multi-round debates, pipelines, and native Kimi `agentSwarm` leaders) with live chat cards and a run dashboard.
+Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local **Kimi Work** app (`Kimi.app` / daimon). It is a native DSH bundle plugin with **Kimi models directly in the chat model selector**, a prebuilt Settings page, model-facing tools, a native `kimi-work` subagent provider, and **Kimi Swarm** — cross-model multi-agent orchestration (parallel fan-out, dependency DAGs, multi-round debates, pipelines, and native Kimi `agentSwarm` leaders), **token & credit tracking with budgets**, live chat cards, and a run dashboard.
 
 ## What you get
+
+- **Token usage, credits & budgets (v0.4.0+)**:
+  - **Exact per-turn token metering**: reads Kimi's official `conversations.getContextStatus` before and after every connector-routed turn and computes the exact delta of `usage.total` (`inputOther`, `inputCacheRead`, `inputCacheCreation`, `output`, `totalTokens`) — verified token-for-token against `usage.currentTurn` on real conversations. Also returns the live **context fill gauge** (`contextTokens`, `maxContextTokens`, `contextUsage`, `remainingContextTokens`). Only when the daemon counter is unreachable does it fall back to a character estimate, explicitly marked `estimated: true`.
+  - **Tracks every entry point**: `kimi_work_ask`, `kimi_swarm` (workers, retries, and synthesis), `subagent_kimi_work` / `ctx.subagents`, and the `kimi-work` chat model adapter all feed a durable ledger at `$DSH_HOME/kimi-work-connector/usage-ledger.json` (`0600`). **Privacy:** stores only token counts, model names, source tags, run IDs, durations, and timestamps — never prompt text, reply text, or credentials.
+  - **Official credit & plan lookup** (from Kimi's own membership service using the local daemon's session token over loopback):
+    - Subscription credit **remaining %** and used % (ratio-based — Kimi's `GetSubscriptionStats` reports `amountUsedRatio`, not an absolute credit number), credit cycle expiry, plan name and subscription period, **5-hour rate-limit window + reset time**, and **booster wallet ¥ balance** (monthly used / monthly limit).
+    - Optional **DeepSeek API balance** (`api.deepseek.com/user/balance`) when `DEEPSEEK_API_KEY` is set in the environment. If you log into DeepSeek via OAuth without an API key, the UI says so honestly instead of guessing a balance.
+    - Cached for `creditRefreshSeconds` (default 60s, range 15–3600s); bearer tokens are held only in memory for the HTTPS call, never written to disk, never logged, never returned by tools or HTTP routes, and requests use `redirect: "error"` plus stripped wallet `id`/`userId` fields.
+  - **Token budgets**: `dailyTokenBudget` (global per-day cap), `swarmTokenBudget` (default per-swarm cap), and per-call `token_budget` on `kimi_swarm` (0 = unlimited). Checked **between task launches/waves and before synthesis**: running turns finish cleanly (so files aren't half-written), queued work is cancelled, synthesis is skipped, and the run reports `budgetExceeded: true` with a clear message. Swarms can also auto-stop early if the daily budget is exhausted.
+  - **New tool `kimi_work_usage`** (8th connector tool): DeepSeek can query plan/credit remaining, token totals (today / 7d / 30d / all-time / by model / by source), or a specific `run_id`'s token spend before deciding whether to launch a big swarm. Args: `include_credits` (default `true`), `refresh_credits` (default `false`), `run_id`.
+  - **Settings → Kimi Work → Credits & Token Usage card**: live plan/credit bar, wallet balance, today/7d/30d/all-time token cards, top models, by-entry-point breakdown, budget progress, Refresh and Reset buttons, and per-run/per-worker token badges in the Swarm dashboard.
+  - **Honest scope note**: exact counts cover turns run *through this connector* after v0.4.0 is loaded. It does not retroactively backfill your pre-existing Kimi.app sidebar chats, and native Kimi subagent tokens inside a leader are included only where Kimi's daemon aggregates them into that conversation's `usage.total`.
 
 - **Kimi Swarm multi-agent orchestration (v0.3.0+)** — run teams of Kimi agents from a DeepSeek chat turn:
   - **Five modes**: `parallel` (bounded-concurrency fan-out + optional synthesis), `dag` (`depends_on` dependency graphs with upstream context injection and failed-dependency skip), `debate` (multiple rounds of anonymized cross-critique followed by a judge verdict), `pipeline` (stage-by-stage handoff where later stages receive earlier stage outputs), and `native` (leader workers run with Kimi Work's native `agentSwarm: true`, spawning real Kimi subagents whose live states are tracked and rendered).
@@ -17,11 +29,11 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
 - **Three new swarm tools + live chat card + dashboard**:
   | Tool | Purpose |
   |---|---|
-  | `kimi_swarm` | Start a swarm and wait for its result (or `background: true` to return a `runId` immediately). Supports `mode`, `prompt`/`goal`, `tasks` (`id`, `prompt`, `role`, `model`, `thinking`, `depends_on`, `stage`, `instructions`), `workers`/`roles` shorthand, `rounds` (debate), `concurrency` (1–16), `retries` (0–3), `timeout_ms` (30s–1800s), `synthesis` / `synthesis_instructions` / `synthesis_model` / `synthesis_thinking`, `permission_mode`, `model`, `thinking`, `workspace`, `fork_from` (context forking), `keep_conversations`, `background`. |
+  | `kimi_swarm` | Start a swarm and wait for its result (or `background: true` to return a `runId` immediately). Supports `mode`, `prompt`/`goal`, `tasks` (`id`, `prompt`, `role`, `model`, `thinking`, `depends_on`, `stage`, `instructions`), `workers`/`roles` shorthand, `rounds` (debate), `concurrency` (1–16), `retries` (0–3), `timeout_ms` (30s–1800s), `synthesis` / `synthesis_instructions` / `synthesis_model` / `synthesis_thinking`, `permission_mode`, `model`, `thinking`, `workspace`, `fork_from` (context forking), `token_budget` (0 = unlimited), `keep_conversations`, `background`. |
   | `kimi_swarm_status` | Fetch full live results for a `run_id` (per-worker status, streaming text, native subagent states, synthesis) or list recent/active runs (`active_only`, `limit`). |
   | `kimi_swarm_control` | `action: "steer"` sends mid-turn text to a running worker (`agent_id` required if multiple workers are running); `action: "cancel"` stops the whole swarm or one `agent_id`. |
   - **Live tool card in DeepSeek chat**: a dedicated `tool.call.toolview` card for `kimi_swarm` renders run status, a progress bar, the synthesis/judge answer, collapsible per-worker outputs, and native Kimi subagent states — polling every 2s while the run is active. (If a client does not load custom tool views, the markdown result still renders normally.)
-  - **Settings → Kimi Work → Swarm dashboard**: active and recent runs with live progress, per-worker details, synthesis output, and a **Cancel** button; settings also include `permissionMode` and `swarmConcurrency` defaults.
+  - **Settings → Kimi Work → Credits & Token Usage + Swarm dashboard**: active and recent runs with live progress, per-worker details, synthesis output, and a **Cancel** button; settings also include `permissionMode` and `swarmConcurrency` defaults.
 - **Kimi models in the chat model selector** (`ctx.llm` native LLM adapter, v0.2.0+):
   - Registers provider **Kimi Work** (`kimi-work`) via `ctx.llm.registerAdapter`, so your real Kimi models (`k3-agent`, `k3d2-flash`, `k3d1-agent`, `k2d8-preview`, etc.) appear as a **Kimi Work** group in DeepSeek's model picker — no API key needed (uses your running local Kimi Work app and account).
   - Selecting a Kimi model runs the turn on **Kimi Work's own agent loop and tools inside Kimi.app**, streaming reasoning and answer text back into the DeepSeek chat.
@@ -30,15 +42,16 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
   - Note: when chatting with a Kimi model selected, Kimi Work uses **its own tools inside Kimi.app**, not DeepSeek-side custom tools. If you want DeepSeek's own tool loop to call Kimi Swarm / tools, keep a DeepSeek model selected and use `kimi_swarm` or the `kimi_work_*` tools below.
 - **Settings → Kimi Work page inside DeepSeek** (English & Chinese):
   - Live connection status, endpoint URL, and detected Kimi models
-  - Default model alias, thinking effort (`low` / `high` / `max`), turn timeout, per-session continuation toggle, default workspace, swarm `permissionMode` and `swarmConcurrency`
+  - Default model alias, thinking effort (`low` / `high` / `max`), turn timeout, per-session continuation toggle, default workspace, swarm `permissionMode` and `swarmConcurrency`, `dailyTokenBudget`, `swarmTokenBudget`
   - Advanced loopback overrides (data directory, agent ID, manual `ws://` URL + token) and a **Test connection** button
-- **Four single-agent tools**:
+- **Five single-agent / utility tools**:
   | Tool | Purpose |
   |---|---|
   | `kimi_work_ask` | Send a prompt/task to Kimi Work and wait for its reply. Supports continuing the current DeepSeek session's Kimi conversation (default), explicit `conversation_key`, `workspace`, `model`, `thinking`, `timeout_ms`, and `ephemeral` (delete conversation after reply). |
   | `kimi_work_status` | Check connection health, Kimi daemon endpoint, available models, and active turns. |
   | `kimi_work_conversations` | List recent Kimi conversations (`action: "list"`) or read messages from one (`action: "messages"`, `conversation_key`). |
   | `kimi_work_cancel` | Cancel an in-flight Kimi turn (by `conversation_key` or current session mapping). |
+  | `kimi_work_usage` | Report Kimi plan/credit remaining, wallet balance, and exact token usage (by period/model/source/run). |
 - **Native `kimi-work` subagent provider + `subagent_kimi_work` tool**:
   - Registered on `ctx.subagents` as `kimi-work` with `agentOptions` support: DSH `Agent` calls targeting `kimi-work` can pass `model` and `reasoningEffort`, which map to Kimi `modelAlias` and `thinkingLevel`.
   - Wired into DSH's official `@deepseek-ai/dsh-tool-subagent` bundle as delegation tool `subagent_kimi_work`. Pass the task instructions in `prompt` (plus a short `description`).
@@ -56,6 +69,8 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
 - **DeepSeek Harness** (`dsh`) `>=0.1.7-rc.1 <0.5.0-0` (verified on DeepSeek Harness Desktop `0.4.0-rc.1`), Node `^22.19.0 || >=24.0.0`.
 - **Kimi.app / Kimi Work** installed and **running**, with its local daemon enabled (default in Kimi Work). The connector talks to Kimi's loopback `control.v1` WebSocket endpoint.
 
+> **See also**: [docs/ROADMAP.md](./docs/ROADMAP.md) — prioritized brainstorm of next multi-agent, credit-routing, and reliability features.
+
 ## Install
 
 No compilation is required — the package ships plain ESM Host code and a prebuilt lazy-CJS browser bundle, so there are **no `prepare`/`prepack` build scripts** and **no pnpm build approval prompts**.
@@ -65,7 +80,7 @@ No compilation is required — the package ships plain ESM Host code and a prebu
 1. Open **DeepSeek Harness → Plugins → Add plugin** (or **Plugins** page's install input).
 2. Paste one of the following and confirm:
    - Release tarball (fastest, pinned version, no git clone needed):
-     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.3.0/dsh-kimi-work-connector-0.3.0.tgz`
+     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.4.0/dsh-kimi-work-connector-0.4.0.tgz`
    - GitHub repository:
      `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector`
      or `github:Ziqian-Huang0607/dsh-kimi-work-connector`
@@ -76,7 +91,7 @@ No compilation is required — the package ships plain ESM Host code and a prebu
 `dsh` is shipped inside DeepSeek Harness (Desktop: `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh` on macOS):
 
 ```bash
-dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.3.0/dsh-kimi-work-connector-0.3.0.tgz
+dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.4.0/dsh-kimi-work-connector-0.4.0.tgz
 # or install directly from GitHub source:
 dsh plugin --profile desktop add github:Ziqian-Huang0607/dsh-kimi-work-connector
 ```
@@ -117,7 +132,7 @@ Conversation continuity for `kimi_work_ask`:
   - If you set a manual token override in Settings, it is stored on the Host only in `$DSH_HOME/kimi-work-connector/settings.json` with file mode `0600`.
   - The token is **never** returned by `/api/settings` or `/api/status`, never included in tool outputs, and redacted from error messages. The Settings UI only shows `tokenConfigured: true/false` and never pre-fills the password field.
 - **Auto-approval scope**: interactive `interaction.pending` prompts are only auto-confirmed for conversations created/forked by this connector *and* currently executing a turn with an active lease (`permissionMode` `auto` or `yolo`). `question` and `plan-review` prompts are ignored. Unknown server-initiated RPCs receive a `-32601` JSON-RPC error reply so Kimi's daemon never blocks on us.
-- **HTTP routes**: mounted on DSH's `ctx.webServer` under `/plugins/dsh-kimi-work-connector/api/*` (settings, status, test, and `GET /swarms`, `POST /swarms/control`) with default Host auth, method checks, body size cap, and Origin checks (`http(s)` loopback / same-host / `dsh-app://` desktop scheme only).
+- **HTTP routes**: mounted on DSH's `ctx.webServer` under `/plugins/dsh-kimi-work-connector/api/*` (settings, status, test, and `GET /swarms`, `POST /swarms/control`, `GET /usage`, `POST /usage/reset`) with default Host auth, method checks, body size cap, and Origin checks (`http(s)` loopback / same-host / `dsh-app://` desktop scheme only).
 - **Data flow**: prompts and tool arguments you send via the tools go from DeepSeek to your local Kimi daemon (`127.0.0.1`), and from there to Kimi's model provider under your Kimi account — the same as typing into Kimi Work directly.
 
 ## Uninstall
@@ -143,6 +158,9 @@ Architecture:
 - `lib/swarm-tools.js` — DSH `ToolDefinition`s for `kimi_swarm`, `kimi_swarm_status`, `kimi_swarm_control`
 - `lib/llm.js` — native DSH `ctx.llm` adapter (`kimi-work`) bridging model-selector turns to Kimi Work agent loops with auto-cleaned temporary conversations
 - `lib/tools.js` — single-agent DSH `ToolDefinition` objects plus swarm tools aggregation
+- `lib/usage.js` — exact `getContextStatus` delta math, durable `0600` `UsageTracker` ledger, and daily/swarm budget queries
+- `lib/credits.js` — `CreditMonitor` for official Kimi plan/credit/wallet/rate-limit snapshots and optional DeepSeek API balance (in-memory bearer token, cached)
+- `lib/usage-tools.js` — `kimi_work_usage` tool and Markdown usage/credit report rendering
 - `lib/subagent.js` — external subagent provider `kimi-work` with `agentOptions` mapping and default conversation cleanup
 - `lib/routes.js` — Host HTTP settings/status/test and swarm dashboard/control endpoints
 - `lib/client.js` — prebuilt lazy-CJS Settings page, Swarm dashboard, and `kimi_swarm` `tool.call.toolview` card

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConnectorTools, ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME } from '../lib/tools.js';
+import { USAGE_TOOL_NAME } from '../lib/usage-tools.js';
 import { createKimiSubagentProvider, KIMI_SUBAGENT_PROVIDER } from '../lib/subagent.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,7 +55,7 @@ test('tools and subagent provider have DSH-compatible definitions and canonical 
     clearSessionConversation: () => {}
   };
   const tools = createConnectorTools({ bridge: fakeBridge, store: fakeStore });
-  assert.deepEqual(tools.map((t) => t.name), [ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME, 'kimi_swarm', 'kimi_swarm_status', 'kimi_swarm_control']);
+  assert.deepEqual(tools.map((t) => t.name), [ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME, 'kimi_swarm', 'kimi_swarm_status', 'kimi_swarm_control', USAGE_TOOL_NAME]);
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string');
     assert.equal(tool.parameters.type, 'object');

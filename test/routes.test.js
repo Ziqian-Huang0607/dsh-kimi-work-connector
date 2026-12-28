@@ -157,3 +157,50 @@ test('swarm HTTP routes expose list/detail snapshots and cancel/steer control wi
   assert.equal(evil.status, 403);
   assert.equal(calls.cancel.length, 1);
 });
+
+test('usage HTTP routes return credit and token summaries, support force refresh and origin-guarded reset', async () => {
+  let forceCalls = 0;
+  let resetCalls = 0;
+  const deps = {
+    bridge: { ws: null },
+    store: { get: () => ({ creditRefreshSeconds: 60 }), public: () => ({}) },
+    usage: {
+      summary: () => ({ today: { totalTokens: 1234, turns: 2 }, budgets: { dailyTokenBudget: 5000 } }),
+      reset() { resetCalls += 1; }
+    },
+    credits: {
+      async getCredits(_s, opts) {
+        if (opts.force) forceCalls += 1;
+        return { ok: true, credit: { remainingPercent: 42.1 } };
+      }
+    }
+  };
+  const webCtx = makeWebCtx();
+  registerConnectorRoutes(webCtx, deps);
+  const getUsage = webCtx.routes.get(`${ROUTE_PREFIX}/usage`);
+  const resetUsage = webCtx.routes.get(`${ROUTE_PREFIX}/usage/reset`);
+
+  const r1 = await invoke(getUsage, { method: 'GET', url: `${ROUTE_PREFIX}/usage` });
+  assert.equal(r1.status, 200);
+  const j1 = JSON.parse(r1.body);
+  assert.equal(j1.usage.today.totalTokens, 1234);
+  assert.equal(j1.credits.credit.remainingPercent, 42.1);
+  assert.equal(forceCalls, 0);
+
+  const r2 = await invoke(getUsage, { method: 'GET', url: `${ROUTE_PREFIX}/usage?refresh=1` });
+  assert.equal(r2.status, 200);
+  assert.equal(forceCalls, 1);
+
+  const badOrigin = await invoke(resetUsage, { method: 'POST', url: `${ROUTE_PREFIX}/usage/reset`, origin: 'https://evil.example.com' });
+  assert.equal(badOrigin.status, 403);
+  assert.equal(resetCalls, 0);
+
+  const wrongMethod = await invoke(resetUsage, { method: 'GET', url: `${ROUTE_PREFIX}/usage/reset` });
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(resetCalls, 0);
+
+  const okReset = await invoke(resetUsage, { method: 'POST', url: `${ROUTE_PREFIX}/usage/reset`, origin: 'dsh-app://app' });
+  assert.equal(okReset.status, 200);
+  assert.equal(JSON.parse(okReset.body).ok, true);
+  assert.equal(resetCalls, 1);
+});

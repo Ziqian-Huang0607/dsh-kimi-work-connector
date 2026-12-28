@@ -105,3 +105,55 @@ test('settings HTTP routes never expose token and support settings update + test
   assert.equal(testRes.status, 200);
   assert.equal(JSON.parse(testRes.body).ok, true);
 });
+
+test('swarm HTTP routes expose list/detail snapshots and cancel/steer control with origin checks', async () => {
+  const fakeRun = { runId: 'swarm-abc-1', status: 'running' };
+  const fakeSnap = { runId: 'swarm-abc-1', status: 'running', agents: [{ id: 'w1', status: 'running', conversationKey: undefined }] };
+  const calls = { cancel: [], steer: [] };
+  const swarms = {
+    get: (id) => (id === fakeRun.runId ? fakeRun : null),
+    list: ({ activeOnly } = {}) => [{ runId: fakeRun.runId, status: 'running', activeOnly: Boolean(activeOnly) }],
+    snapshot: () => fakeSnap,
+    cancel: (runId, agentId) => { calls.cancel.push([runId, agentId]); return { cancelled: true, runId }; },
+    steer: async (runId, agentId, text) => { calls.steer.push([runId, agentId, text]); return { steered: true, runId, agentId, conversationKey: 'secret-conv-key' }; }
+  };
+  const webCtx = makeWebCtx();
+  registerConnectorRoutes(webCtx, {
+    bridge: { async getStatus() { return { connected: true }; } },
+    store: { public: () => ({}), sessionSummary: () => [] },
+    swarms
+  });
+
+  const listRoute = webCtx.routes.get(`${ROUTE_PREFIX}/swarms`);
+  const listRes = await invoke(listRoute, { url: `${ROUTE_PREFIX}/swarms?active=1` });
+  assert.equal(listRes.status, 200);
+  const listed = JSON.parse(listRes.body);
+  assert.equal(listed.runs.length, 1);
+  assert.equal(listed.runs[0].activeOnly, true);
+
+  const detailRes = await invoke(listRoute, { url: `${ROUTE_PREFIX}/swarms?id=swarm-abc-1` });
+  assert.equal(detailRes.status, 200);
+  assert.equal(JSON.parse(detailRes.body).run.runId, 'swarm-abc-1');
+
+  const missingRes = await invoke(listRoute, { url: `${ROUTE_PREFIX}/swarms?id=swarm-nope` });
+  assert.equal(missingRes.status, 404);
+
+  const ctrlRoute = webCtx.routes.get(`${ROUTE_PREFIX}/swarms/control`);
+  const cancelRes = await invoke(ctrlRoute, { method: 'POST', body: JSON.stringify({ runId: 'swarm-abc-1', action: 'cancel', agentId: 'w1' }) });
+  assert.equal(cancelRes.status, 200);
+  assert.deepEqual(calls.cancel, [['swarm-abc-1', 'w1']]);
+
+  const steerRes = await invoke(ctrlRoute, { method: 'POST', body: JSON.stringify({ run_id: 'swarm-abc-1', action: 'steer', agent_id: 'w1', text: 'Wrap up' }) });
+  assert.equal(steerRes.status, 200);
+  const steerJson = JSON.parse(steerRes.body);
+  assert.equal(steerJson.ok, true);
+  assert.equal(steerJson.agentId, 'w1');
+  assert.equal(steerRes.body.includes('secret-conv-key'), false, 'steer route must not leak internal conversationKey');
+
+  const noText = await invoke(ctrlRoute, { method: 'POST', body: JSON.stringify({ runId: 'swarm-abc-1', action: 'steer' }) });
+  assert.equal(noText.status, 400);
+
+  const evil = await invoke(ctrlRoute, { method: 'POST', body: JSON.stringify({ runId: 'swarm-abc-1', action: 'cancel' }), origin: 'https://evil.example.com' });
+  assert.equal(evil.status, 403);
+  assert.equal(calls.cancel.length, 1);
+});

@@ -1,8 +1,8 @@
 {
   "name": "dsh-kimi-work-connector",
   "displayName": "DSH Kimi Work Connector",
-  "description": "Connect DeepSeek Harness to the local Kimi Work app (Kimi.app / daimon): select Kimi models directly in the chat model list, call Kimi Work tools, or delegate to a native `kimi-work` subagent provider.",
-  "version": "0.2.0",
+  "description": "Connect DeepSeek Harness to local Kimi Work (Kimi.app): native Kimi model selector, tools, subagent provider, and cross-model Kimi Swarm multi-agent orchestration (parallel, DAG, debate, pipeline, native agentSwarm) with live UI.",
+  "version": "0.3.0",
   "license": "MIT",
   "author": "Ziqian-Huang0607",
   "keywords": [
@@ -12,7 +12,10 @@
     "kimi-work",
     "moonshot",
     "connector",
-    "subagent"
+    "subagent",
+    "swarm",
+    "multi-agent",
+    "orchestration"
   ],
   "type": "module",
   "engines": {
@@ -45,7 +48,8 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-tool"
       ],
       "platform": "web"
     }

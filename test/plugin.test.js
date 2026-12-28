@@ -54,7 +54,7 @@ test('tools and subagent provider have DSH-compatible definitions and canonical 
     clearSessionConversation: () => {}
   };
   const tools = createConnectorTools({ bridge: fakeBridge, store: fakeStore });
-  assert.deepEqual(tools.map((t) => t.name), [ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME]);
+  assert.deepEqual(tools.map((t) => t.name), [ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME, 'kimi_swarm', 'kimi_swarm_status', 'kimi_swarm_control']);
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string');
     assert.equal(tool.parameters.type, 'object');
@@ -92,6 +92,7 @@ test('tools and subagent provider have DSH-compatible definitions and canonical 
   const provider = createKimiSubagentProvider({ bridge: fakeBridge, store: fakeStore });
   assert.equal(provider.name, KIMI_SUBAGENT_PROVIDER);
   assert.equal(provider.capabilities.agentPreset, false);
+  assert.equal(provider.capabilities.agentOptions, true);
   assert.equal(provider.inheritsParentContext, false);
   assert.notEqual(provider.continuable, true);
   const run = await provider.start({ prompt: [{ type: 'text', text: 'delegate this' }], cwd: '/tmp', signal: new AbortController().signal });
@@ -126,8 +127,12 @@ test('lib/client.js parses as script and registers settings.section via lazy-CJS
         }
       }
     },
-    console: { error(...args) { throw new Error('unexpected console.error: ' + args.join(' ')); } },
+    console: { error(...args) { throw new Error('unexpected console.error: ' + args.join(' ')); }, warn() {} },
     URL,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
     fetch: async () => ({ ok: true, json: async () => ({}) })
   };
   vm.runInNewContext(code, sandbox, { filename: 'client.js' });
@@ -142,9 +147,9 @@ test('lib/client.js parses as script and registers settings.section via lazy-CJS
       bind() { return (k) => k; }
     },
     slots: {
-      inject(name, fn) { assert.equal(name, 'settings.section'); const d = fn(); return d; },
+      inject(name, fn) { assert.ok(['settings.section', 'tool.call.toolview'].includes(name)); const d = fn(); return d; },
       register(descriptor, component) {
-        registered.push(['slot', descriptor.name, descriptor.id, typeof component === 'function', descriptor.label()]);
+        registered.push(['slot', descriptor.name, descriptor.id || descriptor.key, typeof component === 'function', typeof descriptor.label === 'function' ? descriptor.label() : descriptor.key]);
         return () => {};
       }
     }
@@ -152,4 +157,8 @@ test('lib/client.js parses as script and registers settings.section via lazy-CJS
   loadedModule.apply(fakeCtx);
   const slotRow = registered.find((r) => r[0] === 'slot');
   assert.deepEqual(slotRow.slice(0, 5), ['slot', 'settings.section', 'kimi-work-connector', true, 'nav']);
+  const toolSlot = registered.find((r) => r[0] === 'slot' && r[1] === 'tool.call.toolview');
+  assert.ok(toolSlot, 'kimi_swarm tool.call.toolview slot must be registered');
+  assert.equal(toolSlot[2], 'kimi_swarm');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-tool'), true);
 });

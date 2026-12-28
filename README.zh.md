@@ -2,31 +2,47 @@
 
 [English](./README.md) | 中文
 
-将 **DeepSeek Harness**（`dsh` / DeepSeek 桌面应用）连接到本机的 **Kimi Work** 应用（`Kimi.app` / daimon）。这是一个原生 DSH Bundle 插件，支持**在聊天模型下拉列表中直接选择 Kimi 模型**，并内置设置页面、模型工具以及原生 `kimi-work` 子智能体提供方（subagent provider）。
+将 **DeepSeek Harness**（`dsh` / DeepSeek 桌面应用）连接到本机的 **Kimi Work** 应用（`Kimi.app` / daimon）。这是一个原生 DSH Bundle 插件，支持**在聊天模型下拉列表中直接选择 Kimi 模型**，并内置设置页面、模型工具、原生 `kimi-work` 子智能体提供方，以及 **Kimi Swarm 多智能体编排引擎**（并行扇出、依赖 DAG、多轮辩论、流水线、原生 `agentSwarm` 多领队），并配有聊天内实时卡片和运行看板。
 
 ## 功能一览
 
-- **聊天模型选择器中的 Kimi 模型**（原生 `ctx.llm` LLM 适配器，v0.2.0+）：
-  - 通过 `ctx.llm.registerAdapter` 注册提供方 **Kimi Work**（`kimi-work`），本地 Kimi Work 的模型（如 `k3-agent`、`k3d2-flash`、`k3d1-agent`、`k2d8-preview` 等）会以 **Kimi Work** 分组直接出现在 DeepSeek 模型下拉列表中，无需填写 API Key（使用本机已运行的 Kimi Work 与账号）。
-  - 选中 Kimi 模型后，对话由 **Kimi.app 内的 Kimi Work 自身智能体循环与工具**执行，思考过程和正文流式返回 DeepSeek 聊天界面。
-  - 支持按模型选择推理强度（`Low` / `High` / `Max`）。
-  - 每次模型调用在 Kimi 端使用临时对话（历史上下文自动打包进提示词），结束后**自动删除临时对话**，不会在 Kimi Work 侧边栏留下测试对话。
-  - 注意：选中 Kimi 模型聊天时，使用的是 **Kimi Work 自身的工具**，而非 DeepSeek 侧的自定义工具。若希望 DeepSeek 自己的工具循环调用 Kimi（或混用 DSH 工具），请保持选择 DeepSeek 模型并让它调用下方的 `kimi_work_*` 工具或 `subagent_kimi_work`。
-- **DeepSeek 应用内的「设置 → Kimi Work」页面**（支持中英文）：
-  - 实时连接状态、端点地址和可用 Kimi 模型列表
-  - 默认模型别名、思考强度（`low` / `high` / `max`）、单轮超时、会话连续对话开关、默认工作目录
-  - 高级本地连接覆盖（数据目录、Agent ID、手动 `ws://` 地址与令牌）以及「测试连接」按钮
-- **4 个模型可调用工具**：
+- **Kimi Swarm 多智能体编排（v0.3.0+）**：在 DeepSeek 的一轮对话里指挥一整支 Kimi 智能体团队。
+  - **五种模式**：
+    - `parallel`：受并发上限约束的并行扇出 + 可选综合总结（synthesis）。
+    - `dag`：通过 `depends_on` 声明依赖图，上游结果自动注入下游提示词；依赖失败时下游自动跳过。
+    - `debate`：多轮匿名交叉互评（`rounds` 控制轮数），最后由 `judge` 裁判模型给出最终裁决。
+    - `pipeline`：分阶段顺序接力，后续阶段自动拿到前面各阶段的产出继续加工。
+    - `native`：领队智能体以 Kimi 原生 `agentSwarm: true` 运行，真实派出 Kimi 自己的原生 subagent，实时状态和总结都会回传到 DeepSeek。
+  - **角色预设**：每个 worker 可指定 `researcher`、`architect`、`implementer`、`reviewer`、`security`、`tester`、`skeptic`、`synthesizer`、`judge`，也可填写任意自定义角色名。
+  - **异构模型与参数**：每个 worker（以及综合/裁判环节 `synthesis_model`、`synthesis_thinking`）都可以单独指定 `model`（如 `k3-agent`、`k3d2-flash`）、`thinking`（`low`/`high`/`max`）和 `instructions`。
+  - **运行中转向（steer）与取消**：`kimi_swarm_control` 通过 `conversations.steer` 向正在生成的 worker 注入新指令（**不中断重启当前轮**），或取消整个 swarm / 指定某一个 worker。
+  - **可靠性与持久化**：worker 失败/超时自动重试（`retries` 0–3，每次重试使用新会话）；运行快照以 `0600` 权限落盘（`$DSH_HOME/kimi-work-connector/swarms/`），重启后仍可查询历史结果。
+  - **默认零侧边栏污染**：worker 与综合会话默认都是临时的（`ephemeral: true`），结束或取消后自动删除，不会在 Kimi Work 侧边栏留下一堆碎片对话。需要保留回看时可传 `keep_conversations: true`；也可以用 `fork_from: "<conversationKey>"` 让每个 worker 都从同一个已有 Kimi 会话分叉，共享前置上下文。
+  - **子智能体清理与权限安全**：`subagent_kimi_work` / `ctx.subagents` 的 Kimi 会话现在也**默认在完成后删除**（可在设置中开启 `keepSubagentConversations` 保留）。Swarm 默认 `permission_mode: "auto"`（可选 `auto`/`yolo`/`manual`），并使用**有作用域限定的自动批准**：只自动确认「本插件创建且当前正持有活跃轮次租约」的会话里的工具确认请求（`confirmation`）；`question` 和 `plan-review` 永不自动回答，你自己在 Kimi.app 里开的窗口完全不受影响。
+- **3 个新 Swarm 工具 + 实时聊天卡片 + 运行看板**：
   | 工具 | 作用 |
   |---|---|
-  | `kimi_work_ask` | 向 Kimi Work 发送提示词/任务并等待回复。默认在同一个 DeepSeek 会话内延续同一个 Kimi 对话；支持指定 `conversation_key`、`workspace`、`model`、`thinking`、`timeout_ms`，或 `ephemeral`（回复后自动删除临时会话）。 |
-  | `kimi_work_status` | 查看连接状态、Kimi 守护进程端点、可用模型和正在进行的轮次。 |
-  | `kimi_work_conversations` | 列出最近的 Kimi 会话（`action: "list"`）或读取指定会话消息（`action: "messages"` + `conversation_key`）。 |
-  | `kimi_work_cancel` | 取消正在运行的 Kimi 轮次（按 `conversation_key` 或当前会话映射）。 |
+  | `kimi_swarm` | 启动一个 swarm 并等待结果（或传 `background: true` 立即返回 `runId` 后台运行）。支持 `mode`、`prompt`/`goal`、`tasks`（`id`、`prompt`、`role`、`model`、`thinking`、`depends_on`、`stage`、`instructions`）、`workers`/`roles` 简写、`rounds`、`concurrency`（1–16）、`retries`（0–3）、`timeout_ms`（30s–1800s）、`synthesis`/`synthesis_instructions`/`synthesis_model`/`synthesis_thinking`、`permission_mode`、`model`、`thinking`、`workspace`、`fork_from`（上下文分叉）、`keep_conversations`、`background`。 |
+  | `kimi_swarm_status` | 按 `run_id` 获取完整实时结果（每个 worker 状态、流式文本、原生 subagent 状态、综合结论），或不传 `run_id` 列出最近/正在运行的 swarm（`active_only`、`limit`）。 |
+  | `kimi_swarm_control` | `action: "steer"` 向运行中的 worker 发送中途指令（多个 worker 同时运行时需指定 `agent_id`）；`action: "cancel"` 取消整个 swarm 或指定 `agent_id`。 |
+  - **聊天内实时工具卡片**：为 `kimi_swarm` 注册了 `tool.call.toolview` 专属卡片，展示运行状态、进度条、综合/裁判结论、可折叠的各 worker 输出以及 Kimi 原生子智能体状态，运行期间每 2 秒自动刷新（若客户端不加载自定义卡片，仍会正常显示 Markdown 结果）。
+  - **设置页内置 Swarm 看板**：在 **设置 → Kimi Work** 下方查看活跃和历史 swarm 进度、worker 详情、综合结论，并可一键取消；设置项新增 `permissionMode` 和 `swarmConcurrency` 默认值。
+- **聊天模型选择器中的 Kimi 模型**（原生 `ctx.llm` LLM 适配器，v0.2.0+）：
+  - 通过 `ctx.llm.registerAdapter` 注册提供方 **Kimi Work**（`kimi-work`），本地 Kimi Work 的模型（如 `k3-agent`、`k3d2-flash`、`k3d1-agent`、`k2d8-preview` 等）会以 **Kimi Work** 分组直接出现在 DeepSeek 模型下拉列表中，无需填写 API Key。
+  - 选中 Kimi 模型后，对话由 **Kimi.app 内的 Kimi Work 自身智能体循环与工具**执行，思考过程和正文流式返回 DeepSeek 聊天界面。
+  - 支持按模型选择推理强度（`Low` / `High` / `Max`）。每次模型调用使用临时对话并在结束后**自动删除**。
+  - 注意：选中 Kimi 模型聊天时，使用的是 **Kimi Work 自身的工具**，而非 DeepSeek 侧的自定义工具。若希望 DeepSeek 自己的工具循环调用 Kimi Swarm / 工具，请保持选择 DeepSeek 模型并让它调用下方的 `kimi_swarm` 或 `kimi_work_*` 工具。
 - **原生 `kimi-work` 子智能体提供方 + `subagent_kimi_work` 工具**：
-  - 在 `ctx.subagents` 上注册 `kimi-work`。
-  - 通过官方 `@deepseek-ai/dsh-tool-subagent` 暴露委派工具 `subagent_kimi_work`，DeepSeek 可以把自包含任务委派给 Kimi Work 并拿到标准结果。
-  - 使用 DSH 标准子智能体参数结构：任务指令放在 `prompt` 字段（另附简短 `description`）。
+  - 在 `ctx.subagents` 上注册 `kimi-work`，支持 `agentOptions`（DSH 调用时传的 `model`、`reasoningEffort` 会映射到 Kimi 的 `modelAlias`、`thinkingLevel`）。
+  - 通过官方 `@deepseek-ai/dsh-tool-subagent` 暴露委派工具 `subagent_kimi_work`（参数 `prompt` + 简短 `description`）。
+- **单智能体工具**：`kimi_work_ask`、`kimi_work_status`、`kimi_work_conversations`、`kimi_work_cancel`（用法同 v0.2.0）。
+
+### 为什么比原版 Kimi Work 更强
+
+- **跨模型、跨角色自由组队**：例如用 `k3d2-flash` 跑快速并行调研员，用 `k3-agent`（`thinking: max`）当 `skeptic` 或裁判——原版 Kimi Work 无法在一个界面里声明异构角色分工和跨模型裁决。
+- **显式拓扑而非扁平委派**：原版 `agentSwarm` 只由单个模型临时扁平委派子任务；这里支持声明式 `depends_on` DAG 汇聚、多轮匿名互评 + 裁判裁决、多阶段流水线。
+- **跨应用外部中途介入**：由 DeepSeek（或你在看板中）在 Kimi worker 执行中途 steer 纠偏、单独取消某个分支。
+- **多领队原生 Swarm 叠加**：`mode: "native"` 可同时派出多个领队，每个领队内部再跑 Kimi 原生 `agentSwarm`，并把子智能体进度实时汇总到 DeepSeek。
 
 ## 前置条件
 
@@ -41,8 +57,8 @@
 
 1. 打开 **DeepSeek Harness → 插件（Plugins）→ 添加插件（Add plugin）**。
 2. 粘贴下面任一地址并确认安装：
-   - Release 预构建压缩包（推荐，免 git clone、版本固定）：
-     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.2.0/dsh-kimi-work-connector-0.2.0.tgz`
+   - Release 预构建压缩包（推荐）：
+     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.3.0/dsh-kimi-work-connector-0.3.0.tgz`
    - GitHub 仓库地址：
      `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector`
      或 `github:Ziqian-Huang0607/dsh-kimi-work-connector`
@@ -50,57 +66,37 @@
 
 ### 方式 B：使用 DSH 命令行
 
-`dsh` 随 DeepSeek Harness 一起提供（macOS 桌面版路径为 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`）：
-
 ```bash
-dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.2.0/dsh-kimi-work-connector-0.2.0.tgz
+dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.3.0/dsh-kimi-work-connector-0.3.0.tgz
 # 或直接从 GitHub 源码安装：
 dsh plugin --profile desktop add github:Ziqian-Huang0607/dsh-kimi-work-connector
 ```
-
-检查合成后的配置：
-
-```bash
-dsh --profile desktop --dump-config
-```
-
-其中应能看到 `kimi-work-connector` 和 `kimi-work-subagent-tool` 两个条目。
 
 ## 使用方法
 
 先确保 **Kimi.app 正在运行**。
 
-**直接用 Kimi 模型聊天**：在 DeepSeek 聊天输入框旁点击模型选择器，在 **Kimi Work** 分组下选择模型（例如 `k3d2-flash` 速度快，`k3-agent` 适合复杂任务）。
+**直接用 Kimi 模型聊天**：在 DeepSeek 模型选择器里选 **Kimi Work** 分组下的模型（例如 `k3d2-flash`）。
 
-**让 DeepSeek 模型调用 Kimi**：在对话中用自然语言提出需求，例如：
+**让 DeepSeek 模型指挥 Kimi Swarm**（请保持选择 DeepSeek 模型，这样 DeepSeek 才能调用 `kimi_swarm` 等工具）：
 
-- 「用 `kimi_work_ask` 让 Kimi Work 帮我审查 `/Users/me/project/src/auth.ts` 并总结问题。」
-- 「调用 `kimi_work_status` 看看当前有哪些可用的 Kimi 模型。」
-- 「用 `subagent_kimi_work` 把这个调研任务委派给 Kimi Work。」
-
-会话连续性：
-- 默认开启连续对话：同一个 DeepSeek 会话里多次调用 `kimi_work_ask` 会复用同一个 Kimi 对话。
-- 想接着特定对话传 `conversation_key`；想每次开新对话传 `continue_conversation: false`；临时任务可用 `ephemeral: true` 自动清理 Kimi 端临时会话。
+- **并行调研 + 综合**：「用 `kimi_swarm` parallel 模式派 3 个 `researcher`（并发 3）分别调研缓存、数据库索引、CDN 方案，最后综合成一份建议。」
+- **多角色 DAG 评审**：「用 `kimi_swarm` DAG 模式：两个并行 worker 分别用 `security` 和 `tester` 角色评审方案，第三个 `architect` worker 设置 `depends_on` 依赖前两个，输出加固后的架构设计。」
+- **多轮辩论 + 裁判**：「用 `kimi_swarm` 的 `debate` 模式（`rounds: 2`），让 `skeptic`、`architect`、`implementer` 三个角色辩论小团队该用微服务还是模块化单体，最后由裁判给出结论。」
+- **流水线接力**：「用 `kimi_swarm` 的 `pipeline` 模式分 3 个阶段：先写需求大纲，再按大纲写 TypeScript 实现，最后由 `tester` 角色补齐测试。」
+- **原生多领队 Swarm**：「用 `kimi_swarm` 的 `native` 模式派 2 个领队任务，让每个领队各自派出 Kimi 原生 subagent swarm。」
+- **中途转向 / 查询 / 取消**：「查一下 `kimi_swarm_status` 里正在跑的 swarm，用 `kimi_swarm_control` 让还没写完的那个 worker 直接收尾。」也可以到 **设置 → Kimi Work → Swarm 看板** 操作。
 
 ## 设置与安全
 
-- **仅限回环地址**：Kimi 控制 WebSocket 必须是 `ws://` 且主机名为 `127.0.0.1` / `localhost` / `::1`，非回环地址直接拒绝，防止控制令牌外发。
-- **令牌保护**：
-  - 默认不在插件里保存令牌——每次连接/重连都从 Kimi 的 `state-root.lock`（或 `runner.state.json`）重新读取，因此 Kimi 重启后端口和令牌变化也能自动恢复。
-  - 若在设置中手动填写令牌覆盖，令牌只保存在 Host 本地 `$DSH_HOME/kimi-work-connector/settings.json`（权限 `0600`）。
-  - 令牌**绝不会**出现在 `/api/settings`、`/api/status` 响应、工具输出或错误日志中（错误信息也会做脱敏处理）。设置页只显示是否已配置令牌，不回填密码框。
-- **HTTP 接口**：挂在 DSH 的 `ctx.webServer` 下 `/plugins/dsh-kimi-work-connector/api/*`，沿用宿主默认鉴权，并做请求方法校验、64 KB 体积上限和 Origin 校验（仅允许本地回环、同主机或 `dsh-app://` 桌面协议）。
-- **数据流向**：发送给 `kimi_work_*` 工具的内容会从 DeepSeek 发往本机 `127.0.0.1` 上的 Kimi 守护进程，再由 Kimi 使用你自己的 Kimi 账号调用模型——与你在 Kimi Work 里直接输入一致。
+- **仅限回环地址**：Kimi 控制 WebSocket 必须是 `ws://` 且主机名为 `127.0.0.1` / `localhost` / `::1`。
+- **令牌保护**：默认每次连接/重连从 Kimi `state-root.lock` 读取令牌，不落盘、不出现在 HTTP 响应、工具输出或日志中；手动覆盖的令牌只存于 Host 本地 `0600` 文件。
+- **自动批准范围**：只对插件自己创建/分叉且处于活跃执行租约期内的会话自动确认工具确认弹窗；不回答 `question` / `plan-review`；收到不支持的服务端主动 RPC 请求会回复 JSON-RPC `-32601` 错误，避免守护进程挂起等待。
+- **HTTP 接口**：`/plugins/dsh-kimi-work-connector/api/*`（含 `GET /swarms` 与 `POST /swarms/control`），带 Origin 校验、方法校验和请求体大小上限。
 
 ## 卸载
 
-在应用内通过 **插件 → 我的插件 → 卸载** 操作，或使用命令行：
-
-```bash
-dsh plugin --profile desktop remove dsh-kimi-work-connector
-```
-
-卸载后重启 DeepSeek Harness。本地设置与映射缓存位于 `$DSH_HOME/kimi-work-connector/`（默认 `~/.dsh/kimi-work-connector/`），可按需手动删除。非临时模式创建的对话会保留在 Kimi 历史记录中；子智能体结束/销毁时默认取消正在运行的轮次（不删除会话），方便你在 Kimi Work 中回看。
+在应用内通过 **插件 → 我的插件 → 卸载** 操作，或执行 `dsh plugin --profile desktop remove dsh-kimi-work-connector`，然后重启 DeepSeek Harness。本地设置与 swarm 快照位于 `$DSH_HOME/kimi-work-connector/`，可手动删除。
 
 ## 开发与测试
 

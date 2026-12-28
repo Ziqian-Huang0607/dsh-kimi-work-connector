@@ -6,6 +6,8 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
 
 ## What you get
 
+![Kimi Usage panel, billing and usage bars in DeepSeek Harness](./assets/screenshots/usage-panel.png)
+
 - **Global usage bars & right-sidebar Usage/Billing/Account panel (v0.5.0+)**:
   - **Left sidebar footer bar** (next to Settings) and **composer dock pill** (below the chat input next to native token usage): always-visible `Kimi <remaining%>` credit bar with Today token totals on hover/inline and a live activity indicator. Click either one to open the full panel. Collapses to a compact icon + mini bar on the narrow 56px rail.
   - **Right sidebar `Kimi Usage` tab** (registered via DSH's native right-tab registry, with a guide entry): dedicated Usage bars (plan credit, Kimi Code allowance, 5h rate-limit reset, daily token budget, Today/7d/30d volume), Billing & plan (plan price, next billing date, period start/end, booster wallet balance & monthly limit bar, DeepSeek API balance when configured), Account & connection status (Kimi login session, daemon connection/endpoint/PID/protocol, model count, active turns, active swarms, warnings), and token stats with top-5 model bars.

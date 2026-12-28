@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Fixed composer dock usage pill wrapping/squeezing into a multi-line oval beside DSH native token pills: `UsageComposerBar` now enforces `whiteSpace: nowrap` and `flexShrink: 0` on the pill and its segments, uses a compact `Kimi <pct>` + 28px bar layout (plus live-activity dot), and moves the Today token total into the hover tooltip.
+
 ## 0.5.1
 
 - Prettified raw Kimi enum values (`SUBSCRIPTION_STATUS_ACTIVE` → `Active`, `LEVEL_INTERMEDIATE` → `Intermediate`) in the right-sidebar plan badge, subscription status, and membership tier rows; clarified the plan price label as `Plan price (cycle)` since Kimi returns the full billing-cycle amount.

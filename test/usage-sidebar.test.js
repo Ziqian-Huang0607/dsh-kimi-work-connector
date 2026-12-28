@@ -247,7 +247,10 @@ test('v0.5.0 usage bars and right sidebar panel register cleanly and render live
     const composerTree = await h.renderComponent(findSlot('conversation.composer.dock').comp, { ...composerDesc.inject() });
     const composerText = textOf(composerTree);
     assert.ok(composerText.includes('Kimi 68%'));
-    assert.ok(composerText.includes('12.3k'));
+    const composerBtn = walk(composerTree, () => {}).find((n) => n.props['data-kimi-usage-composer'] === '1');
+    assert.equal(composerBtn.props.style.whiteSpace, 'nowrap');
+    assert.equal(composerBtn.props.style.flexShrink, 0);
+    assert.ok(composerBtn.props.title.includes('12.3k'));
     const composerBtns = walk(composerTree, () => {}).filter((n) => typeof n.type === 'string' && n.type === 'button');
     composerBtns[0].props.onClick();
     assert.equal(h.openedTabs.length, 3);

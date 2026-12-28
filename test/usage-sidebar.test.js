@@ -23,8 +23,8 @@ const FIXTURE = {
     fetchedAt: '2026-12-28T14:00:00.000Z',
     plan: {
       title: 'Allegro',
-      membershipLevel: 'Allegro',
-      status: 'active',
+      membershipLevel: 'LEVEL_INTERMEDIATE',
+      status: 'SUBSCRIPTION_STATUS_ACTIVE',
       subscribed: true,
       active: true,
       currentStartTime: '2026-12-01T00:00:00Z',
@@ -256,7 +256,7 @@ test('v0.5.0 usage bars and right sidebar panel register cleanly and render live
     const panelSlot = findSlot('sidebar.right.pane.tab');
     const panelTree = await h.renderComponent(panelSlot.comp, { ...panelSlot.desc.inject() });
     const panelText = textOf(panelTree);
-    for (const expected of ['Allegro', '¥49.00', '¥12.34', '88.50', 'pro-tier', 'Signed in', 'ws://127.0.0.1:50518/control', 'k3-agent']) {
+    for (const expected of ['Intermediate', 'Active', 'Allegro', '¥49.00', '¥12.34', '88.50', 'pro-tier', 'Signed in', 'ws://127.0.0.1:50518/control', 'k3-agent']) {
       assert.ok(panelText.includes(expected), `panel includes ${expected}`);
     }
     assert.equal(panelText.includes('should-not-render'), false, 'sensitive commercial keys filtered');

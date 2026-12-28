@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Prettified raw Kimi enum values (`SUBSCRIPTION_STATUS_ACTIVE` → `Active`, `LEVEL_INTERMEDIATE` → `Intermediate`) in the right-sidebar plan badge, subscription status, and membership tier rows; clarified the plan price label as `Plan price (cycle)` since Kimi returns the full billing-cycle amount.
+
 ## 0.5.0
 
 - Added **global usage bars** (non-destructive list slots, no shipped UI shadowed):

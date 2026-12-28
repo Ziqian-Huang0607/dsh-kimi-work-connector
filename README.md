@@ -20,6 +20,7 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
 - **Native `kimi-work` subagent provider + `subagent_kimi_work` tool**:
   - Registered on `ctx.subagents` as `kimi-work`.
   - Wired into DSH's official `@deepseek-ai/dsh-tool-subagent` bundle as delegation tool `subagent_kimi_work`, so DeepSeek can delegate self-contained tasks to Kimi Work and receive a structured `SubagentResult`.
+  - Uses DSH's standard subagent schema: pass the task instructions in the `prompt` field (plus a short `description`).
 
 ## Prerequisites
 

@@ -20,6 +20,7 @@
 - **原生 `kimi-work` 子智能体提供方 + `subagent_kimi_work` 工具**：
   - 在 `ctx.subagents` 上注册 `kimi-work`。
   - 通过官方 `@deepseek-ai/dsh-tool-subagent` 暴露委派工具 `subagent_kimi_work`，DeepSeek 可以把自包含任务委派给 Kimi Work 并拿到标准结果。
+  - 使用 DSH 标准子智能体参数结构：任务指令放在 `prompt` 字段（另附简短 `description`）。
 
 ## 前置条件
 

@@ -471,3 +471,55 @@ test('createUsageTool returns schema-valid fields, supports run_id lookup and re
   assert.equal(localOnly.credits, undefined);
   assert.ok(localOnly.usage);
 });
+
+test('SwarmManager accumulates usage across debate rounds for workers, rounds, synthesis, and totals', async () => {
+  const bridge = new BudgetFakeBridge(100);
+  const store = { get: () => ({ swarmTokenBudget: 0, turnTimeoutMs: 60000 }) };
+  const swarms = new SwarmManager({ bridge, store });
+  const snap = await swarms.startAndWait({
+    mode: 'debate',
+    prompt: 'Debate cumulative token accounting',
+    roles: ['architect', 'skeptic'],
+    rounds: 2,
+    concurrency: 2,
+    synthesis: true,
+    thinking: 'low'
+  });
+  assert.equal(snap.status, 'completed');
+  assert.equal(bridge.sends.length, 5); // 2 debaters x 2 rounds + 1 judge
+  assert.equal(snap.usage.totalTokens, 500);
+  assert.equal(snap.usage.turns, 5);
+  assert.equal(snap.usage.inputTotal + snap.usage.output, 500);
+  for (const a of snap.agents) {
+    assert.equal(a.usage.totalTokens, 200);
+    assert.equal(a.usage.turns, 2);
+    assert.equal(a.rounds.length, 2);
+    assert.equal(a.rounds[0].usage.totalTokens, 100);
+    assert.equal(a.rounds[1].usage.totalTokens, 100);
+  }
+  assert.equal(snap.synthesis.usage.totalTokens, 100);
+  swarms.dispose();
+});
+
+test('SwarmManager enforces token_budget on cumulative multi-round tokens, not just last round', async () => {
+  const bridge = new BudgetFakeBridge(120);
+  const store = { get: () => ({ swarmTokenBudget: 0, turnTimeoutMs: 60000 }) };
+  const swarms = new SwarmManager({ bridge, store });
+  const snap = await swarms.startAndWait({
+    mode: 'debate',
+    prompt: 'Debate budget across rounds',
+    roles: ['architect', 'skeptic'],
+    rounds: 2,
+    concurrency: 1,
+    token_budget: 250,
+    synthesis: true
+  });
+  // Round 1: agent1 (120 < 250) + agent2 (240 < 250); Round 2 agent1 -> cumulative 360 >= 250 -> stop.
+  assert.equal(bridge.sends.length, 3);
+  assert.equal(snap.budgetExceeded, true);
+  assert.equal(snap.usage.totalTokens, 360);
+  const totals = snap.agents.map((a) => a.usage.totalTokens).sort((x, y) => x - y);
+  assert.deepEqual(totals, [120, 240]);
+  assert.ok(!snap.synthesis || snap.synthesis.status === 'skipped');
+  swarms.dispose();
+});

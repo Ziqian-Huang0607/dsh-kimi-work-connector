@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- Fixed cumulative token accounting for multi-round debates and retried workers (`lib/swarm.js`): previously `a.usage = out.usage` overwrote each worker's usage on every round, so the `kimi_swarm` card header, per-worker token badges, tool result Markdown summary, and **per-run `token_budget` enforcement** only counted each worker's final round (~180.9k reported vs 312,697 actual tokens observed in a live 2-round, 3-role debate). Added `addTurnUsage()` and turn-aware `mergeUsageList()` so worker `usage` sums all rounds/attempts and run `usage.turns` equals actual model turns.
+- Per-round usage (`rounds[].usage`) is now recorded and shown in the expanded `Round N` header inside the `kimi_swarm` card (`Round 1 · completed · 25.4s · 41.5k tok`).
+- Added 2 regression tests covering cumulative debate usage totals and cross-round `token_budget` cutoffs (51/51 passing on Node 24.22 and Node 25.9).
+
 ## 0.4.1
 
 - Fixed `kimi_swarm` live tool card resilience in real DeepSeek chat sessions: `SwarmToolCard` now extracts `runId` from nested structured result / PTC sub-call fields and recovers the exact run from recent runs by goal/prompt match even when the outer `run_code` wrapper times out or returns an error block without a `runId`. It keeps the rich `SwarmRunDetail` view (real run status, judge synthesis, per-worker rounds and token badges) instead of falling back to a generic red `Kimi Swarm failed` box on parent tool error.

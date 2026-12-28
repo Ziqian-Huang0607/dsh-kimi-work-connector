@@ -523,3 +523,37 @@ test('SwarmManager enforces token_budget on cumulative multi-round tokens, not j
   assert.ok(!snap.synthesis || snap.synthesis.status === 'skipped');
   swarms.dispose();
 });
+
+test('SwarmManager.snapshot backfills pre-v0.4.2 under-counted run usage from ledger run bucket only when larger', () => {
+  const ledgerBucket = { turns: 7, inputOther: 8050, inputCacheRead: 298240, inputCacheCreation: 0, inputTotal: 306290, output: 6407, totalTokens: 312697 };
+  const usage = { summary: () => ({ runs: { 'swarm-old-debate': ledgerBucket } }) };
+  const swarms = new SwarmManager({ bridge: {}, store: { get: () => ({}) }, usage });
+  const run = {
+    runId: 'swarm-old-debate', mode: 'debate', status: 'completed', goal: 'debate', createdAt: 1, startedAt: 1, finishedAt: 2, durationMs: 1,
+    ephemeral: true, tokenBudget: 0, synthesisRequested: true,
+    synthesis: { status: 'completed', text: 'judge', usage: { turns: 1, totalTokens: 30000, inputTotal: 29000, output: 1000 } },
+    agents: [
+      { id: 'a1', status: 'completed', text: 'a', usage: { turns: 1, totalTokens: 45000, inputTotal: 44000, output: 1000 } },
+      { id: 'a2', status: 'completed', text: 'b', usage: { turns: 1, totalTokens: 44000, inputTotal: 43000, output: 1000 } },
+      { id: 'a3', status: 'completed', text: 'c', usage: { turns: 1, totalTokens: 46000, inputTotal: 45000, output: 1000 } }
+    ]
+  };
+  swarms.runs.set(run.runId, run);
+  // Computed sum of last-round snapshots is 165,000 (< ledger 312,697).
+  const snap = swarms.snapshot(run.runId);
+  assert.equal(snap.usage.totalTokens, 312697);
+  assert.equal(snap.usage.turns, 7);
+  assert.equal(snap.usage.inputTotal, 306290);
+  assert.equal(snap.usage.source, 'ledger');
+  // Per-agent usage left untouched (ledger has no per-agent split).
+  assert.equal(snap.agents[0].usage.totalTokens, 45000);
+  // summaryOf also reflects backfilled total.
+  assert.equal(swarms.list().find((r) => r.runId === run.runId).usage.totalTokens, 312697);
+
+  // When ledger bucket is smaller than freshly computed sum (post-v0.4.2 runs), keep computed sum.
+  const snap2Run = { ...run, runId: 'swarm-fresh', agents: run.agents.map((a) => ({ ...a, usage: { ...a.usage, totalTokens: 90000, turns: 2 } })) };
+  swarms.runs.set(snap2Run.runId, snap2Run);
+  const snap2 = swarms.snapshot(snap2Run.runId);
+  assert.equal(snap2.usage.totalTokens, 90000 * 3 + 30000);
+  assert.notEqual(snap2.usage.source, 'ledger');
+});

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3
+
+- Formatted `kimi_swarm` card text bodies (`lib/client.js`): Judge synthesis, per-round outputs, and single-turn worker outputs now render lightweight Markdown (headings, `**bold**`, inline `` `code` ``, bullet lists, horizontal rules) as native React elements instead of showing raw `##` / `**` markers. Pure `createElement` rendering — no `dangerouslySetInnerHTML` or external dependencies.
+- Reduced nested-scrollbar squeeze inside DSH's chat tool host (`toolview`): compact mode (`SwarmToolCard`) now caps Judge and worker text boxes at 140px and per-round boxes at 120px (full Swarm dashboard keeps 320px / 180px), making worker rows easier to reach and expand.
+- Backfilled pre-0.4.2 under-counted run token totals from the exact `UsageTracker` ledger (`_effectiveRunUsage` in `lib/swarm.js`): persisted runs from before cumulative round accounting (e.g. showing ~165k/180k when 7 turns actually consumed 312,697 tokens) now report the true ledger `totalTokens`, `turns`, and input/output breakdown in `/swarms` snapshots, summaries, and budget checks whenever the ledger total is larger. Per-agent usage remains as recorded.
+- Added regression tests for Markdown rendering / compact height bounds and ledger usage backfill (53/53 passing on Node 24.22 and Node 25.9).
+
 ## 0.4.2
 
 - Fixed cumulative token accounting for multi-round debates and retried workers (`lib/swarm.js`): previously `a.usage = out.usage` overwrote each worker's usage on every round, so the `kimi_swarm` card header, per-worker token badges, tool result Markdown summary, and **per-run `token_budget` enforcement** only counted each worker's final round (~180.9k reported vs 312,697 actual tokens observed in a live 2-round, 3-role debate). Added `addTurnUsage()` and turn-aware `mergeUsageList()` so worker `usage` sums all rounds/attempts and run `usage.turns` equals actual model turns.

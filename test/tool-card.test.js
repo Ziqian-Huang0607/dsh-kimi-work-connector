@@ -248,3 +248,54 @@ test('SwarmToolCard extracts runId from nested structured result fields directly
     harness.stop();
   }
 });
+
+function collectNodes(node, out = []) {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { for (const n of node) collectNodes(n, out); return out; }
+  if (typeof node.type === 'function') { collectNodes(node.type(node.props), out); return out; }
+  out.push(node);
+  if (node.props) collectNodes(node.props.children, out);
+  return out;
+}
+
+test('SwarmRunDetail renders markdown headings/bold/code as React elements and bounds compact scroll heights', async () => {
+  const snap = fullRunSnapshot();
+  snap.synthesis.text = '## Recommendation\nUse a **hybrid loop** with `token_budget`.\n\n- First **point**\n- Second point';
+  snap.agents[0].rounds[0].text = '### Round plan\n- Use **parallel** tools';
+  const timers = makeTimers();
+  const fetchImpl = async (url) => {
+    if (url.includes('/swarms?id=')) return { ok: true, json: async () => ({ run: snap }) };
+    return { ok: true, json: async () => ({ runs: [] }) };
+  };
+  const harness = loadCard(fetchImpl, timers);
+  try {
+    harness.setProps({
+      phase: 'done',
+      block: {
+        kind: 'result',
+        isError: false,
+        call: { argsRaw: JSON.stringify({ mode: 'debate', prompt: GOAL_PROMPT, runId: snap.runId }) },
+        result: { runId: snap.runId },
+        content: [{ type: 'text', text: JSON.stringify({ runId: snap.runId }) }]
+      }
+    });
+    const tree = await harness.renderAndFlush(6);
+    const nodes = collectNodes(tree);
+    const strongs = nodes.filter((n) => n.type === 'strong');
+    const inlineCodes = nodes.filter((n) => n.type === 'code' && expandStrings(n).join('') === 'token_budget');
+    const headings = nodes.filter((n) => n.type === 'div' && n.props.style && n.props.style.fontWeight === 700 && typeof n.props.style.fontSize === 'number');
+    const bullets = nodes.filter((n) => n.type === 'li');
+    assert.ok(strongs.length >= 3, `expected >=3 strong elements, got ${strongs.length}`);
+    assert.ok(inlineCodes.length === 1, 'expected inline code element');
+    assert.ok(headings.some((hd) => expandStrings(hd).join('') === 'Recommendation'), 'heading rendered without ## prefix');
+    assert.ok(bullets.length >= 3, 'bullet items rendered as <li>');
+    const leafText = expandStrings(tree).join(' | ');
+    assert.ok(!leafText.includes('## Recommendation'), 'raw markdown heading marker must not appear');
+    assert.ok(!leafText.includes('**hybrid'), 'raw bold marker must not appear');
+    const scrollBoxes = nodes.filter((n) => n.props && n.props.style && n.props.style.overflow === 'auto' && n.props.style.maxHeight);
+    assert.ok(scrollBoxes.length >= 2, 'judge and expanded round bodies have bounded heights');
+    assert.ok(scrollBoxes.every((b) => b.props.style.maxHeight <= 140), `compact maxHeights must be <=140, got ${scrollBoxes.map((b) => b.props.style.maxHeight).join(',')}`);
+  } finally {
+    harness.stop();
+  }
+});

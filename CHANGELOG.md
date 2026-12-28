@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed `kimi_swarm` live tool card resilience in real DeepSeek chat sessions: `SwarmToolCard` now extracts `runId` from nested structured result / PTC sub-call fields and recovers the exact run from recent runs by goal/prompt match even when the outer `run_code` wrapper times out or returns an error block without a `runId`. It keeps the rich `SwarmRunDetail` view (real run status, judge synthesis, per-worker rounds and token badges) instead of falling back to a generic red `Kimi Swarm failed` box on parent tool error.
+- Improved `SwarmRunDetail`: running workers now show live elapsed duration instead of `0s`; multi-round debate workers render per-round labeled sections (`Round 1`, `Round 2`, …) instead of only the last round; judge synthesis header shows model, duration and token count; `budgetExceeded` runs display a warning badge.
+- Added explicit PTC timing guidance to `kimi_swarm` tool description and `timeout_ms` parameter description: DSH `run_code` defaults to a 120000ms (2 min) `timeoutMs` budget that aborts nested tools — models are instructed to pass `timeoutMs: 480000` to `run_code` itself (or use `background: true` + `kimi_swarm_status`) for 2–4 minute debates/pipelines.
+- Added behavioral `SwarmToolCard` tests (`test/tool-card.test.js`, 49 tests total passing on Node 24 and Node 25) simulating a timed-out `run_code` block with no `runId` and verifying recovery to full debate card with synthesis, per-round outputs, and token totals.
+
 ## 0.4.0
 
 - Added **exact per-turn token metering** in `KimiBridge.sendAndWait` via `conversations.getContextStatus` (`usage.total` before/after delta, cross-checked against `currentTurn`), returning `usage` and context-pressure `context` fields (`contextTokens`, `maxContextTokens`, `contextUsage`, `remainingContextTokens`) and emitting `onUsage` telemetry for every connector turn (`ask`, `swarm-worker`, `swarm-synthesis`, `native-leader`, `subagent`, `llm`).

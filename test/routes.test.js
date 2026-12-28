@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { isOriginAllowed, registerConnectorRoutes, ROUTE_PREFIX } from '../lib/routes.js';
+
+function makeWebCtx() {
+  const routes = new Map();
+  return {
+    routes,
+    effect(fn) { const d = fn(); return () => { if (typeof d === 'function') d(); }; },
+    webServer: {
+      register(entry) {
+        routes.set(`${entry.path}`, entry);
+        return () => routes.delete(entry.path);
+      }
+    }
+  };
+}
+
+function makeRes() {
+  return {
+    status: null,
+    headers: null,
+    body: '',
+    writeHead(status, headers) { this.status = status; this.headers = headers; },
+    end(data) { this.body = data || ''; }
+  };
+}
+
+function invoke(route, { method = 'GET', url = '/', body = '', origin } = {}) {
+  return new Promise((resolve) => {
+    const req = new EventEmitter();
+    req.method = method;
+    req.url = url;
+    req.headers = { host: '127.0.0.1:3080' };
+    if (origin !== undefined) req.headers.origin = origin;
+    const res = makeRes();
+    const origEnd = res.end.bind(res);
+    res.end = (data) => { origEnd(data); resolve(res); };
+    const p = route.handler(req, res);
+    if (body) req.emit('data', Buffer.from(body));
+    if (p && typeof p.then === 'function') {
+      req.emit('end');
+    } else {
+      req.emit('end');
+    }
+    return p;
+  });
+}
+
+test('isOriginAllowed blocks cross-site origins and allows local/desktop origins', () => {
+  assert.equal(isOriginAllowed(undefined, '127.0.0.1:3080'), true);
+  assert.equal(isOriginAllowed('dsh-app://app', 'app'), true);
+  assert.equal(isOriginAllowed('http://127.0.0.1:3080', '127.0.0.1:3080'), true);
+  assert.equal(isOriginAllowed('http://localhost:3000', 'localhost:3000'), true);
+  assert.equal(isOriginAllowed('https://evil.example.com', '127.0.0.1:3080'), false);
+  assert.equal(isOriginAllowed('http://192.168.1.99:3080', '127.0.0.1:3080'), false);
+});
+
+test('settings HTTP routes never expose token and support settings update + test + status', async () => {
+  const settings = { model: '', thinkingLevel: '', sessionKey: 'agent:main:main', turnTimeoutMs: 600000, continueConversations: true, defaultWorkspace: '', shareDir: '', agentId: '', wsUrl: '', token: 'ultra-secret-token-value-123' };
+  const publicSettings = () => ({ model: settings.model, tokenConfigured: Boolean(settings.token) });
+  const store = {
+    public: publicSettings,
+    update(patch) {
+      if (typeof patch.model === 'string') settings.model = patch.model;
+      if (patch.token) settings.token = patch.token;
+      return settings;
+    },
+    sessionSummary: () => []
+  };
+  const bridge = {
+    ws: null,
+    async getStatus() { return { connected: true, endpoint: { url: 'ws://127.0.0.1:50518/control' }, models: [], activeTurns: [] }; }
+  };
+  const webCtx = makeWebCtx();
+  registerConnectorRoutes(webCtx, { bridge, store });
+
+  const getRoute = webCtx.routes.get(`${ROUTE_PREFIX}/settings`);
+  const getRes = await invoke(getRoute, { method: 'GET' });
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.body.includes('ultra-secret-token-value-123'), false);
+  assert.equal(JSON.parse(getRes.body).settings.tokenConfigured, true);
+
+  const postRoute = webCtx.routes.get(`${ROUTE_PREFIX}/settings`);
+  const postRes = await invoke(postRoute, {
+    method: 'POST',
+    body: JSON.stringify({ settings: { model: 'k3-agent' } }),
+    origin: 'dsh-app://app'
+  });
+  assert.equal(postRes.status, 200);
+  assert.equal(settings.model, 'k3-agent');
+  assert.equal(postRes.body.includes('ultra-secret-token-value-123'), false);
+
+  // Cross-origin POST is refused.
+  const evil = await invoke(postRoute, { method: 'POST', body: '{}', origin: 'https://evil.example.com' });
+  assert.equal(evil.status, 403);
+
+  // Unsupported method on settings route -> 405
+  const wrongMethod = await invoke(postRoute, { method: 'DELETE' });
+  assert.equal(wrongMethod.status, 405);
+
+  const testRoute = webCtx.routes.get(`${ROUTE_PREFIX}/test`);
+  const testRes = await invoke(testRoute, { method: 'POST', body: '{}' });
+  assert.equal(testRes.status, 200);
+  assert.equal(JSON.parse(testRes.body).ok, true);
+});

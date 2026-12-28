@@ -1,0 +1,61 @@
+{
+  "name": "dsh-kimi-work-connector",
+  "displayName": "DSH Kimi Work Connector",
+  "description": "Connect DeepSeek Harness to the local Kimi Work app (Kimi.app / daimon): ask Kimi Work from tools, delegate tasks to a native `kimi-work` subagent provider, and configure everything from Settings inside DeepSeek.",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": "Ziqian-Huang0607",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "kimi",
+    "kimi-work",
+    "moonshot",
+    "connector",
+    "subagent"
+  ],
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.1.7-rc.1 <0.5.0-0"
+  },
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ],
+      "platform": "web"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector.git"
+  },
+  "homepage": "https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector#readme",
+  "bugs": {
+    "url": "https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/issues"
+  }
+}

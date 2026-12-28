@@ -1,0 +1,13 @@
+# dsh-kimi-work-connector bundle layer
+# 1) Registers the connector host plugin (tools, settings HTTP routes, bridge).
+# 2) Registers the native `kimi-work` subagent provider on ctx.subagents and
+#    exposes it through the official dsh-tool-subagent bundle as `subagent_kimi_work`.
+- insert:
+    - id: kimi-work-connector
+      name: dsh-kimi-work-connector
+    - id: kimi-work-subagent-tool
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: kimi-work
+        toolName: subagent_kimi_work
+        maxDepth: provider-managed

@@ -1,5 +1,5 @@
 # dsh-kimi-work-connector bundle layer
-# 1) Registers the connector host plugin (tools, settings HTTP routes, bridge).
+# 1) Registers the connector host plugin (LLM adapter for model selector, tools, settings HTTP routes, bridge).
 # 2) Registers the native `kimi-work` subagent provider on ctx.subagents and
 #    exposes it through the official dsh-tool-subagent bundle as `subagent_kimi_work`.
 - insert:

@@ -2,10 +2,16 @@
 
 [English](./README.md) | 中文
 
-将 **DeepSeek Harness**（`dsh` / DeepSeek 桌面应用）连接到本机的 **Kimi Work** 应用（`Kimi.app` / daimon）。这是一个原生 DSH Bundle 插件，内置设置页面、模型工具以及原生 `kimi-work` 子智能体提供方（subagent provider）。
+将 **DeepSeek Harness**（`dsh` / DeepSeek 桌面应用）连接到本机的 **Kimi Work** 应用（`Kimi.app` / daimon）。这是一个原生 DSH Bundle 插件，支持**在聊天模型下拉列表中直接选择 Kimi 模型**，并内置设置页面、模型工具以及原生 `kimi-work` 子智能体提供方（subagent provider）。
 
 ## 功能一览
 
+- **聊天模型选择器中的 Kimi 模型**（原生 `ctx.llm` LLM 适配器，v0.2.0+）：
+  - 通过 `ctx.llm.registerAdapter` 注册提供方 **Kimi Work**（`kimi-work`），本地 Kimi Work 的模型（如 `k3-agent`、`k3d2-flash`、`k3d1-agent`、`k2d8-preview` 等）会以 **Kimi Work** 分组直接出现在 DeepSeek 模型下拉列表中，无需填写 API Key（使用本机已运行的 Kimi Work 与账号）。
+  - 选中 Kimi 模型后，对话由 **Kimi.app 内的 Kimi Work 自身智能体循环与工具**执行，思考过程和正文流式返回 DeepSeek 聊天界面。
+  - 支持按模型选择推理强度（`Low` / `High` / `Max`）。
+  - 每次模型调用在 Kimi 端使用临时对话（历史上下文自动打包进提示词），结束后**自动删除临时对话**，不会在 Kimi Work 侧边栏留下测试对话。
+  - 注意：选中 Kimi 模型聊天时，使用的是 **Kimi Work 自身的工具**，而非 DeepSeek 侧的自定义工具。若希望 DeepSeek 自己的工具循环调用 Kimi（或混用 DSH 工具），请保持选择 DeepSeek 模型并让它调用下方的 `kimi_work_*` 工具或 `subagent_kimi_work`。
 - **DeepSeek 应用内的「设置 → Kimi Work」页面**（支持中英文）：
   - 实时连接状态、端点地址和可用 Kimi 模型列表
   - 默认模型别名、思考强度（`low` / `high` / `max`）、单轮超时、会话连续对话开关、默认工作目录
@@ -36,7 +42,7 @@
 1. 打开 **DeepSeek Harness → 插件（Plugins）→ 添加插件（Add plugin）**。
 2. 粘贴下面任一地址并确认安装：
    - Release 预构建压缩包（推荐，免 git clone、版本固定）：
-     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.1.0/dsh-kimi-work-connector-0.1.0.tgz`
+     `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.2.0/dsh-kimi-work-connector-0.2.0.tgz`
    - GitHub 仓库地址：
      `https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector`
      或 `github:Ziqian-Huang0607/dsh-kimi-work-connector`
@@ -47,7 +53,7 @@
 `dsh` 随 DeepSeek Harness 一起提供（macOS 桌面版路径为 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`）：
 
 ```bash
-dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.1.0/dsh-kimi-work-connector-0.1.0.tgz
+dsh plugin --profile desktop add https://github.com/Ziqian-Huang0607/dsh-kimi-work-connector/releases/download/v0.2.0/dsh-kimi-work-connector-0.2.0.tgz
 # 或直接从 GitHub 源码安装：
 dsh plugin --profile desktop add github:Ziqian-Huang0607/dsh-kimi-work-connector
 ```
@@ -62,7 +68,11 @@ dsh --profile desktop --dump-config
 
 ## 使用方法
 
-先确保 **Kimi.app 正在运行**，然后在 DeepSeek 对话中直接用自然语言提出需求，例如：
+先确保 **Kimi.app 正在运行**。
+
+**直接用 Kimi 模型聊天**：在 DeepSeek 聊天输入框旁点击模型选择器，在 **Kimi Work** 分组下选择模型（例如 `k3d2-flash` 速度快，`k3-agent` 适合复杂任务）。
+
+**让 DeepSeek 模型调用 Kimi**：在对话中用自然语言提出需求，例如：
 
 - 「用 `kimi_work_ask` 让 Kimi Work 帮我审查 `/Users/me/project/src/auth.ts` 并总结问题。」
 - 「调用 `kimi_work_status` 看看当前有哪些可用的 Kimi 模型。」

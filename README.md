@@ -6,6 +6,11 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
 
 ## What you get
 
+- **Bidirectional memory sync — Kimi ↔ DeepSeek (v0.7.0+)**:
+  - Sync Kimi Work's real user memory vault (`memory/vault/sections/*.md` → assembled `about_user.md` profile) **into DeepSeek** by writing a managed block in `~/.dsh/AGENTS.md` (DSH's native global instructions file, loaded into every chat), and sync DeepSeek's `AGENTS.md` memory **back into Kimi Work** via a native `sections/deepseek_sync.md` vault section + `about_user.md` reassembly (respecting Kimi's `inject_char_cap`).
+  - Loop-safe managed markers, dry-run previews, timestamped backups before every write, scheduled auto-sync option, and one-click quick-fact writes (`Save to Kimi` / `Save to DeepSeek`) in **Settings → Kimi Work** and the **right-sidebar Kimi Usage tab**.
+  - Model-facing tool `kimi_memory_sync`: DeepSeek can run `sync_kimi_to_deepseek`, `sync_deepseek_to_kimi`, `sync_both`, `preview_*`, `status`, `remember_in_kimi`, or `remember_in_deepseek` directly from chat.
+
 ![Kimi Usage panel, billing and usage bars in DeepSeek Harness](./assets/screenshots/usage-panel.png)
 
 - **Global usage bars & right-sidebar Usage/Billing/Account panel (v0.5.0+)**:
@@ -50,7 +55,7 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
   - Live connection status, endpoint URL, and detected Kimi models
   - Default model alias, thinking effort (`low` / `high` / `max`), turn timeout, per-session continuation toggle, default workspace, swarm `permissionMode` and `swarmConcurrency`, `dailyTokenBudget`, `swarmTokenBudget`
   - Advanced loopback overrides (data directory, agent ID, manual `ws://` URL + token) and a **Test connection** button
-- **Five single-agent / utility tools**:
+- **Single-agent / utility tools** (including `kimi_memory_sync`):
   | Tool | Purpose |
   |---|---|
   | `kimi_work_ask` | Send a prompt/task to Kimi Work and wait for its reply. Supports continuing the current DeepSeek session's Kimi conversation (default), explicit `conversation_key`, `workspace`, `model`, `thinking`, `timeout_ms`, and `ephemeral` (delete conversation after reply). |
@@ -58,6 +63,7 @@ Connect **DeepSeek Harness** (`dsh`, DeepSeek app / desktop host) to your local 
   | `kimi_work_conversations` | List recent Kimi conversations (`action: "list"`) or read messages from one (`action: "messages"`, `conversation_key`). |
   | `kimi_work_cancel` | Cancel an in-flight Kimi turn (by `conversation_key` or current session mapping). |
   | `kimi_work_usage` | Report Kimi plan/credit remaining, wallet balance, and exact token usage (by period/model/source/run). |
+  | `kimi_memory_sync` | Bidirectional memory sync between Kimi Work's memory vault and DeepSeek's `~/.dsh/AGENTS.md`, plus direct fact writes (`remember_in_kimi` / `remember_in_deepseek`). |
 - **Native `kimi-work` subagent provider + `subagent_kimi_work` tool**:
   - Registered on `ctx.subagents` as `kimi-work` with `agentOptions` support: DSH `Agent` calls targeting `kimi-work` can pass `model` and `reasoningEffort`, which map to Kimi `modelAlias` and `thinkingLevel`.
   - Wired into DSH's official `@deepseek-ai/dsh-tool-subagent` bundle as delegation tool `subagent_kimi_work`. Pass the task instructions in `prompt` (plus a short `description`).

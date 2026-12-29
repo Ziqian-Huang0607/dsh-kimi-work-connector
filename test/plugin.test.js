@@ -55,7 +55,7 @@ test('tools and subagent provider have DSH-compatible definitions and canonical 
     clearSessionConversation: () => {}
   };
   const tools = createConnectorTools({ bridge: fakeBridge, store: fakeStore });
-  assert.deepEqual(tools.map((t) => t.name), [ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME, 'kimi_swarm', 'kimi_swarm_status', 'kimi_swarm_control', USAGE_TOOL_NAME]);
+  assert.deepEqual(tools.map((t) => t.name), [ASK_TOOL_NAME, STATUS_TOOL_NAME, CONVERSATIONS_TOOL_NAME, CANCEL_TOOL_NAME, 'kimi_swarm', 'kimi_swarm_status', 'kimi_swarm_control', USAGE_TOOL_NAME, 'kimi_memory_sync']);
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string');
     assert.equal(tool.parameters.type, 'object');

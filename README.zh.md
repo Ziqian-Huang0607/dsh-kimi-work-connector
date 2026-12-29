@@ -6,6 +6,11 @@
 
 ## 功能一览
 
+- **Kimi ↔ DeepSeek 双向记忆同步（v0.7.0+）**：
+  - 读取 Kimi Work 本地记忆库（`memory/vault/sections/*.md` → 组装后的 `about_user.md`），写入 DeepSeek 全局指令文件 `~/.dsh/AGENTS.md` 的专属管理块（DSH 原生 `agent-instructions` 会在每个会话自动加载）；反向同步则将 `AGENTS.md` 中的记忆写入 Kimi 记忆库专属分区 `sections/deepseek_sync.md` 并按官方规则重新组装 `about_user.md`（遵守 `inject_char_cap` 上限）。
+  - 双向防回声循环设计（只回读本端源数据，不回导对方写入的管理块/分区）；每次写入前自动备份原文件到 `$DSH_HOME/kimi-work-connector/memory-backups/`；支持预览、定时自动同步，以及界面上的单条速记（写入 Kimi / 写入 DeepSeek）。
+  - 入口：**Settings → Kimi Work** 中的记忆同步卡片、右侧边栏 **Kimi Usage** 面板底部的记忆同步区块，以及模型工具 `kimi_memory_sync`（可在对话中直接让 DeepSeek 同步双方记忆或记住某条信息）。
+
 - **Token 用量、额度追踪与预算控制（v0.4.0+）**：
   - **精确到单轮的 Token 计量**：通过 Kimi 官方 `conversations.getContextStatus` 在每轮前后读取 `usage.total` 并计算差值（`inputOther` / `inputCacheRead` / `inputCacheCreation` / `output` / `totalTokens`），已在真实会话中与 `usage.currentTurn` 逐 Token 核对一致。同时返回实时**上下文占用率**（`contextUsage` / `remainingContextTokens`）。仅在守护进程计数不可达时才使用字符估算并明确标记 `estimated: true`。
   - **覆盖所有调用入口**：`kimi_work_ask`、`kimi_swarm`（worker、重试与综合总结）、`subagent_kimi_work` 以及 `kimi-work` 聊天模型适配器都会计入 `$DSH_HOME/kimi-work-connector/usage-ledger.json`（权限 `0600`）。**隐私**：账本只保存 Token 计数、模型名、来源标签、运行 ID、耗时与时间戳——绝不保存提示词正文、回复正文或任何凭据。

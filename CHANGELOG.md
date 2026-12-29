@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- **Bidirectional Kimi ↔ DeepSeek memory sync** (new module `lib/memory-sync.js`, tool `kimi_memory_sync`, HTTP routes, and UI in both Settings → Kimi Work and the right-sidebar Kimi Usage tab):
+  - **Kimi Work → DeepSeek**: reads Kimi Work's real local memory vault (`memory/vault/sections/*.md`, stripping Obsidian `%%` template hints and placeholder lines) and merges items into a managed `<!-- kimi-memory-sync:start -->` … `<!-- kimi-memory-sync:end -->` block in DeepSeek's user-global `~/.dsh/AGENTS.md`, which DSH's native `agent-instructions` plugin loads into every session. Everything outside the markers in `AGENTS.md` is preserved byte-for-byte.
+  - **DeepSeek → Kimi Work**: reads DeepSeek's global `~/.dsh/AGENTS.md` (excluding the synced-from-Kimi block) and merges items into Kimi's vault as a native managed section `sections/deepseek_sync.md` (`## DeepSeek Memory`), registers `deepseek_sync` in `sections.yaml` (preserving all comments/config), and **reassembles `about_user.md`** (`profileInjectionSource: memory/vault/about_user.md`) using Kimi Work's exact native assembly rules, frontmatter `chars`/`sections` fields, and `inject_char_cap` budget (default 6000 chars). Native section files are never edited.
+  - **Loop-safe by construction**: Kimi→DSH excludes its own `kimi-memory-sync` block from DSH source reads, and DSH→Kimi excludes `deepseek_sync` from Kimi source reads — repeated one-way or bidirectional syncs converge to a fixed point with zero echo growth.
+  - **Safety & observability**: timestamped backups of every overwritten file (`AGENTS.md`, `sections.yaml`, `deepseek_sync.md`, `about_user.md`) saved under `$DSH_HOME/kimi-work-connector/memory-backups/` before writing; atomic file writes; dry-run preview; last-sync status/history persisted locally.
+  - **Model tool `kimi_memory_sync`**: actions `sync_kimi_to_deepseek`, `sync_deepseek_to_kimi`, `sync_both`, `preview_*`, `status`, and direct fact writes `remember_in_kimi` / `remember_in_deepseek` (pass `facts: string[]`) so DeepSeek can save a fact straight into Kimi memory or vice versa on command.
+  - **UI**: Memory sync card in **Settings → Kimi Work** and a compact **Memory sync section in the right-sidebar Kimi Usage tab** (English & Chinese): live source/profile stats, direction selector, Preview & Sync now buttons, collapsible preview JSON, optional scheduled auto-sync (`memoryAutoSync`, `memoryAutoSyncMinutes`, `memoryAutoSyncDirection`), custom vault path (`kimiVaultDir`), and a quick fact box with Save to Kimi / Save to DeepSeek buttons.
+- **Bridge-mode conversation migration (v0.6.1 → v0.7.0 fix)**: existing per-workspace conversations persisted from native-tool mode (or before bridge support) are now replaced with a fresh conversation carrying DSH tool-bridge `clientInstructions` whenever DSH offers tools, instead of mixing contradictory native-only instructions with per-turn bridge reminders. Switching `llmToolMode` between `auto` and `native` likewise recreates the workspace conversation cleanly.
+- **Tool-call parser resilience**: known DSH tool calls with arguments wrapped in a plain ````json` fence are now also recognized (bare example objects without arguments or unknown names still fall back to plain text).
+
 ## 0.6.1
 
 - Added a **native DSH tool bridge** for models selected from the `Kimi Work` group (`llmToolMode: "auto"` by default):

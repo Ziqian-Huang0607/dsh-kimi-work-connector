@@ -267,7 +267,7 @@ test('v0.5.0 usage bars and right sidebar panel register cleanly and render live
 
     // Sections and bars clamped to [0, 1]
     const sections = walk(panelTree, () => {}).filter((n) => n.props['data-panel-section']).map((n) => n.props['data-panel-section']);
-    assert.deepEqual(sections, ['bars', 'billing', 'account', 'tokens']);
+    assert.deepEqual(sections, ['bars', 'billing', 'account', 'tokens', 'memory-sync']);
     const tracks = walk(panelTree, () => {}).filter((n) => n.props['data-usage-track']);
     assert.ok(tracks.length >= 7, 'multiple usage bars rendered');
     for (const track of tracks) {

@@ -427,3 +427,45 @@ test('llmToolMode native ignores offered DSH tools and runs Kimi native tools', 
   assert.equal(state.sent[0].text, 'hi');
   assert.ok(!state.created[0].clientInstructions.includes('DSH NATIVE TOOL BRIDGE'));
 });
+
+
+test('persisted pre-bridge conversations are replaced with bridge-enabled ones when tools appear', async () => {
+  const { deps, state } = makeDeps({
+    store: {
+      get: () => ({ defaultWorkspace: '/work/ws', llmToolMode: 'auto' }),
+      getSessionConversation: (k) => state.sessionMap[k],
+      setSessionConversation: (k, v) => { state.sessionMap[k] = v; },
+      clearSessionConversation: (k) => { delete state.sessionMap[k]; },
+      sessionMap: { 'llm:/work/ws': 'agent:main:main:conversation:legacy-native' }
+    }
+  });
+  const adapter = createKimiLlmAdapter(deps);
+  const msgs = [
+    { role: 'user', content: 'run ls' },
+    { role: 'user', source: { kind: 'runtime-context' }, content: 'Current working directory: "/work/ws"' }
+  ];
+  const out = [];
+  for await (const c of adapter.stream({ model: 'k3d2-flash', tools: [RUN_CODE_TOOL], messages: msgs })) out.push(c);
+  assert.equal(state.created.length, 1, 'legacy native-instruction conversation replaced');
+  assert.match(state.created[0].clientInstructions, /DSH NATIVE TOOL BRIDGE/);
+  assert.notEqual(state.sent[0].conversationKey, 'agent:main:main:conversation:legacy-native');
+  assert.equal(state.sessionMap['llm:/work/ws'], state.created[0].key);
+  void out;
+
+  // Switching tool mode back to native also replaces the bridge conversation.
+  deps.store.get = () => ({ defaultWorkspace: '/work/ws', llmToolMode: 'native' });
+  for await (const c of adapter.stream({ model: 'k3d2-flash', tools: [RUN_CODE_TOOL], messages: [...msgs, { role: 'user', content: 'now native' }] })) void c;
+  assert.equal(state.created.length, 2, 'mode switch native creates fresh native conversation');
+  assert.ok(!state.created[1].clientInstructions.includes('DSH NATIVE TOOL BRIDGE'));
+});
+
+test('parseDshToolCalls accepts known tool calls inside plain json fences but not examples', async () => {
+  const { parseDshToolCalls } = await import('../lib/llm.js');
+  const valid = ['run_code'];
+  assert.deepEqual(
+    parseDshToolCalls('```json\n{"name":"run_code","arguments":{"code":"1+1"}}\n```', valid)?.[0]?.name,
+    'run_code'
+  );
+  assert.equal(parseDshToolCalls('Example:\n```json\n{"name":"run_code"}\n```', valid), null);
+  assert.equal(parseDshToolCalls('Example:\n```json\n{"name":"other","arguments":{}}\n```', valid), null);
+});

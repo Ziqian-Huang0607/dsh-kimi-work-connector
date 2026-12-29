@@ -51,4 +51,7 @@ test('SettingsStore persists settings with 0600 permissions and tracks session m
 test('DEFAULT_SETTINGS has sensible defaults', () => {
   assert.equal(DEFAULT_SETTINGS.sessionKey, 'agent:main:main');
   assert.equal(DEFAULT_SETTINGS.continueConversations, true);
+  assert.equal(DEFAULT_SETTINGS.llmToolMode, 'auto');
+  assert.equal(sanitizeSettingsPatch({ llmToolMode: 'native' }).llmToolMode, 'native');
+  assert.equal(sanitizeSettingsPatch({ llmToolMode: 'bogus' }).llmToolMode, 'auto');
 });

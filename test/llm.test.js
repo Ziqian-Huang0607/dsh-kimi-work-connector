@@ -247,3 +247,183 @@ test('prompt helpers ignore model-change notices and bound handoff context', () 
   assert.equal(single, 'Only message');
   assert.match(buildClientInstructions('/work/dir'), /\/work\/dir/);
 });
+
+
+import {
+  extractWorkspaceCwd,
+  extractToolResultsSinceHuman,
+  toolParametersToJsonSchema,
+  buildDshToolCatalog,
+  parseDshToolCalls
+} from '../lib/llm.js';
+
+const RUN_CODE_TOOL = {
+  name: 'run_code',
+  description: 'Execute a TypeScript program. Bindings: bash(cmd), read(path). Return values are logged.',
+  parameters: {
+    code: { type: 'string', required: true, description: 'Program body' },
+    description: { type: 'string', required: true, description: 'Short label' }
+  }
+};
+const BASH_TOOL = {
+  name: 'bash',
+  description: 'Run a shell command',
+  parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] }
+};
+
+test('tool schema conversion, catalog ordering, and tool-call parsing', () => {
+  const schema = toolParametersToJsonSchema(RUN_CODE_TOOL.parameters);
+  assert.equal(schema.type, 'object');
+  assert.deepEqual(schema.required, ['code', 'description']);
+  assert.equal(schema.properties.code.type, 'string');
+  assert.equal(toolParametersToJsonSchema(BASH_TOOL.parameters).properties.command.type, 'string');
+
+  const cat = buildDshToolCatalog([BASH_TOOL, RUN_CODE_TOOL]);
+  assert.equal(cat.names[0], 'run_code', 'run_code listed first');
+  assert.ok(cat.names.includes('bash'));
+  assert.ok(cat.signature.length > 0);
+  assert.ok(cat.text.length < 11000);
+
+  const valid = cat.names;
+  const fenced = parseDshToolCalls('Here we go:\n```dsh-tool\n{"calls":[{"name":"run_code","arguments":{"code":"console.log(6*7)","description":"mul"}}]}\n```', valid);
+  assert.equal(fenced.length, 1);
+  assert.equal(fenced[0].name, 'run_code');
+  assert.deepEqual(JSON.parse(fenced[0].arguments), { code: 'console.log(6*7)', description: 'mul' });
+  assert.ok(fenced[0].id.length > 0);
+
+  const single = parseDshToolCalls('{"name":"bash","arguments":{"command":"pwd"}}', valid);
+  assert.equal(single[0].name, 'bash');
+  const strArgs = parseDshToolCalls('```dsh-tool\n[{"tool":"bash","args":"{\\"command\\":\\"ls\\"}"}]```', valid);
+  assert.deepEqual(JSON.parse(strArgs[0].arguments), { command: 'ls' });
+
+  assert.equal(parseDshToolCalls('Normal markdown answer with `code`.', valid), null);
+  assert.equal(parseDshToolCalls('```dsh-tool\n{"calls":[{"name":"unknown_tool","arguments":{}}]}\n```', valid), null);
+  assert.equal(parseDshToolCalls('```dsh-tool\nnot json\n```', valid), null);
+});
+
+test('workspace cwd and tool results extraction ignore runtime-context reminders', () => {
+  const msgs = [
+    { role: 'user', content: [{ type: 'text', text: 'Original ask' }] },
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'kwc-1', name: 'run_code', arguments: '{}' }] },
+    { role: 'tool', toolCallId: 'kwc-1', content: [{ type: 'text', text: 'stdout: 42' }] },
+    {
+      role: 'user',
+      source: { kind: 'runtime-context' },
+      content: [{ type: 'text', text: '<system-reminder>\nCurrent working directory: "/work/next-step-ai"\n</system-reminder>' }]
+    }
+  ];
+  assert.equal(extractWorkspaceCwd(msgs), '/work/next-step-ai');
+  assert.equal(extractLatestUserText(msgs), 'Original ask');
+  const results = extractToolResultsSinceHuman(msgs);
+  assert.match(results, /stdout: 42/);
+  assert.ok(!results.includes('Current working directory'));
+
+  // After a new human turn, older tool results are NOT re-sent as tool results.
+  const withNewHuman = [...msgs, { role: 'user', content: [{ type: 'text', text: 'next human question' }] }];
+  assert.equal(extractToolResultsSinceHuman(withNewHuman), '');
+  assert.equal(extractLatestUserText(withNewHuman), 'next human question');
+});
+
+test('bridged stream emits DSH tool-calls, feeds tool results back, and replays retries idempotently', async () => {
+  let turn = 0;
+  const { deps, state } = makeDeps({
+    bridge: {
+      async sendAndWait(opts) {
+        turn += 1;
+        opts.onProgress?.({ reasoning: 'planning', text: '```dsh-tool partial json' });
+        if (turn === 1) {
+          return {
+            status: 'completed',
+            text: '```dsh-tool\n{"calls":[{"name":"run_code","arguments":{"code":"console.log(42)","description":"Print 42"}}]}\n```',
+            reasoning: 'planning',
+            usage: { inputTotal: 200, output: 40, totalTokens: 240 }
+          };
+        }
+        return { status: 'completed', text: 'The script printed 42.', reasoning: '' };
+      }
+    }
+  });
+  const adapter = createKimiLlmAdapter(deps);
+
+  const baseMsgs = [
+    { role: 'user', content: [{ type: 'text', text: 'Compute with run_code' }] },
+    {
+      role: 'user',
+      source: { kind: 'runtime-context' },
+      content: [{ type: 'text', text: '<system-reminder>Current working directory: "/work/next-step-ai"</system-reminder>' }]
+    }
+  ];
+  const collect = async (messages) => {
+    const out = [];
+    for await (const c of adapter.stream({ model: 'k3d2-flash', tools: [RUN_CODE_TOOL], messages })) out.push(c);
+    return out;
+  };
+
+  const step1 = await collect(baseMsgs);
+  assert.equal(turn, 1);
+  assert.equal(step1.at(-1).type, 'finish');
+  assert.deepEqual(step1.at(-1).reason, { kind: 'tool-calls' });
+  assert.ok(!step1.some((c) => c.type === 'text-delta' && c.text.includes('dsh-tool')), 'raw tool JSON never leaks as text');
+  const tcEnd = step1.find((c) => c.type === 'block-end' && c.block.type === 'tool-call');
+  assert.ok(tcEnd, 'tool-call block-end emitted');
+  assert.equal(tcEnd.block.name, 'run_code');
+  assert.equal(JSON.parse(tcEnd.block.arguments).code, 'console.log(42)');
+  const tcDelta = step1.find((c) => c.type === 'tool-call-delta');
+  assert.equal(tcDelta.id, tcEnd.block.id);
+  assert.equal(tcDelta.name, 'run_code');
+  assert.equal(tcDelta.argumentsDelta, tcEnd.block.arguments);
+
+  // Retry of exact same request replays cached tool call without re-calling Kimi.
+  const retry1 = await collect(baseMsgs);
+  assert.equal(turn, 1, 'duplicate request replayed from cache');
+  assert.deepEqual(retry1.at(-1).reason, { kind: 'tool-calls' });
+  const tcEnd2 = retry1.find((c) => c.type === 'block-end' && c.block.type === 'tool-call');
+  assert.equal(tcEnd2.block.id, tcEnd.block.id);
+
+  // Step 2: DSH executed run_code and appended tool result + runtime reminder.
+  const step2Msgs = [
+    ...baseMsgs,
+    { role: 'assistant', content: [{ type: 'tool-call', id: tcEnd.block.id, name: 'run_code', arguments: tcEnd.block.arguments }] },
+    { role: 'tool', toolCallId: tcEnd.block.id, name: 'run_code', content: [{ type: 'text', text: 'stdout: 42' }] },
+    baseMsgs[1]
+  ];
+  const step2 = await collect(step2Msgs);
+  assert.equal(turn, 2);
+  assert.equal(step2.at(-1).reason.kind, 'stop');
+  assert.ok(step2.some((c) => c.type === 'text-delta' && c.text === 'The script printed 42.'));
+  assert.equal(state.created.length, 1, 'tool loop reuses one Kimi conversation');
+  assert.match(state.sent[1].text, /stdout: 42/, 'tool result text forwarded to Kimi');
+  assert.ok(!state.sent[1].text.includes('<system-reminder>'), 'runtime reminders excluded from tool prompt');
+  assert.match(state.created[0].clientInstructions, /\/work\/next-step-ai/, 'DSH workspace cwd used for Kimi workspace');
+  assert.match(state.created[0].clientInstructions, /DSH NATIVE TOOL BRIDGE/);
+  assert.match(state.created[0].clientInstructions, /run_code/);
+
+  // Hallucinated / unknown tool names fall back to plain text completion.
+  const unknownDeps = makeDeps({
+    bridge: { async sendAndWait() { return { status: 'completed', text: '```dsh-tool\n{"calls":[{"name":"not_real","arguments":{}}]}\n```' }; } }
+  });
+  const adapter2 = createKimiLlmAdapter(unknownDeps.deps);
+  const out2 = [];
+  for await (const c of adapter2.stream({ model: 'k3d2-flash', tools: [BASH_TOOL], messages: [{ role: 'user', content: 'hi' }] })) out2.push(c);
+  assert.equal(out2.at(-1).reason.kind, 'stop');
+  assert.ok(!out2.some((c) => c.type === 'tool-call-delta'));
+});
+
+test('llmToolMode native ignores offered DSH tools and runs Kimi native tools', async () => {
+  const store = {
+    get: () => ({ defaultWorkspace: '/tmp', llmToolMode: 'native' }),
+    getSessionConversation: () => undefined,
+    setSessionConversation: () => {},
+    clearSessionConversation: () => {}
+  };
+  const { deps, state } = makeDeps({
+    store,
+    bridge: { async sendAndWait(opts) { return { status: 'completed', text: 'native answer' }; } }
+  });
+  const adapter = createKimiLlmAdapter(deps);
+  const out = [];
+  for await (const c of adapter.stream({ model: 'k3d2-flash', tools: [RUN_CODE_TOOL], messages: [{ role: 'user', content: 'hi' }] })) out.push(c);
+  assert.equal(out.at(-1).reason.kind, 'stop');
+  assert.equal(state.sent[0].text, 'hi');
+  assert.ok(!state.created[0].clientInstructions.includes('DSH NATIVE TOOL BRIDGE'));
+});

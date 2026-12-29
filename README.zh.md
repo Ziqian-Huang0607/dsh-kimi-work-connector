@@ -42,6 +42,7 @@
 - **聊天模型选择器中的 Kimi 模型**（原生 `ctx.llm` LLM 适配器，v0.2.0+）：
   - 通过 `ctx.llm.registerAdapter` 注册提供方 **Kimi Work**（`kimi-work`），本地 Kimi Work 的模型（如 `k3-agent`、`k3d2-flash`、`k3d1-agent`、`k2d8-preview` 等）会以 **Kimi Work** 分组直接出现在 DeepSeek 模型下拉列表中，无需填写 API Key。
   - 选中 Kimi 模型后直接输入普通文本即可：Kimi 会在当前 DSH 工作目录中**自主调用自身的 Bash / Read / Edit / Write 工具完成实际工作**，思考过程、正文与 Token `usage` 实时流式返回 DeepSeek 聊天界面。
+  - **原生 DSH 工具桥（默认 `llmToolMode: "auto"`，v0.6.1+）**：当 DSH 向模型提供工具时（PTC 模式下的 `run_code` 或标准模式下的 `bash`/文件工具），Kimi 通过结构化工具协议请求这些工具，由 **DSH 原生执行**——直接显示 DSH 原生工具卡片并遵循 DSH 工作区/沙箱权限模式。设为 `native`（或 DSH 未提供工具时）则由 Kimi 在 Kimi.app 内使用自己的原生工具执行。工作目录自动跟随 DSH 会话的工作目录。
   - 支持按模型选择推理强度（`Low` / `High` / `Max`）。**同一工作目录复用一个持久 Kimi 会话**（使用独立的 `agent:main:dsh-kwc-*` 内核会话与 `clientInstructions`，与主交互 Kimi 会话隔离，并在 Kimi.app 中标记为 `DSH · <工作目录>`），因此 `continue` 等多轮指令拥有完整上下文；回合期间自动批准权限提示（`permissionMode: "auto"` + 回合级自动批准租约），适配器卸载时自动清理会话。
   - 注意：选中 Kimi 模型聊天时，使用的是 **Kimi Work 自身的工具**，而非 DeepSeek 侧的自定义工具。若希望 DeepSeek 自己的工具循环调用 Kimi Swarm / 工具，请保持选择 DeepSeek 模型并让它调用下方的 `kimi_swarm` 或 `kimi_work_*` 工具。
 - **原生 `kimi-work` 子智能体提供方 + `subagent_kimi_work` 工具**：

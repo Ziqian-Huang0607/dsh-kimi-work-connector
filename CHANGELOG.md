@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.1
+
+- Added a **native DSH tool bridge** for models selected from the `Kimi Work` group (`llmToolMode: "auto"` by default):
+  - When DeepSeek Harness offers tools to the LLM adapter — `run_code` in **PTC mode**, or `bash` / `read_file` / edit tools in **Standard mode** — Kimi Work can request those exact DSH tools via a structured `dsh-tool` JSON protocol. **DSH executes the tools itself**, rendering native DSH tool cards, honoring DSH workspace/sandbox permission settings, and returning real tool results back into Kimi's persistent per-workspace conversation.
+  - **Clean transcripts & sandbox alignment**: raw `dsh-tool` JSON never leaks into assistant text blocks (reasoning still streams live); requests are validated against DSH's offered tool catalog so unknown tool names never crash DSH's executor.
+  - **DSH workspace awareness**: the Kimi conversation's workspace directory is now taken from DSH's own session context (`Current working directory`) rather than only process cwd, and cached per-workspace threads refresh their tool catalog automatically when the toolset changes.
+  - **Idempotent retries & loop guards**: identical LLM retry requests replay the previous completed result (including tool calls) without re-executing tools; a consecutive-identical-call and tool-step budget guard prevents runaway loops.
+  - New **Model selector tool mode** setting (`llmToolMode`: `auto` = bridge DSH tools when offered, `native` = always let Kimi run its own tools directly), exposed in Settings → Kimi Work (English & Chinese).
+  - Synthetic DSH `runtime-context` / `<system-reminder>` user-role messages are now also excluded from prompt extraction and handoff history.
+
 ## 0.6.0
 
 - Fixed **Kimi Work models selected in DSH's model picker failing to do autonomous work**:

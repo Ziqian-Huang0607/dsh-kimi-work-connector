@@ -161,7 +161,8 @@ test('memory tool actions and HTTP routes work end-to-end on fixture dirs', asyn
 
   const done = await tool.execute({ action: 'sync_kimi_to_deepseek' });
   assert.equal(done.ok, true);
-  assert.equal(tool.output.render({}, done).includes('Kimi Work → DeepSeek'), true);
+  const rendered = tool.output.render({}, done);
+  assert.ok(Array.isArray(rendered) && rendered[0].type === 'text' && rendered[0].text.includes('Kimi Work → DeepSeek'), 'render returns DSH content block array');
 
   const bad = await tool.execute({ action: 'remember_in_kimi' });
   assert.equal(bad.ok, false);

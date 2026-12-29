@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- **Fixed `kimi_memory_sync` tool result failing in DSH's pipeline**: `output.render` now returns DSH text content blocks (`[{ type: 'text', text }]` — matching `lib/tools.js`, `lib/usage-tools.js`, and `lib/swarm-tools.js`) instead of a bare string. Previously DSH wrote the memory to disk correctly and then failed building the tool result with `Error: content.some is not a function`, causing the model to see an error instead of success.
+- **Better multi-step tool-bridge context**: tool-result follow-up prompts (`buildToolResultsPrompt`) now include a bounded summary of the original user request so Kimi keeps task context across multi-step DSH tool calls instead of losing track of the goal after a tool result.
+
 ## 0.7.0
 
 - **Bidirectional Kimi ↔ DeepSeek memory sync** (new module `lib/memory-sync.js`, tool `kimi_memory_sync`, HTTP routes, and UI in both Settings → Kimi Work and the right-sidebar Kimi Usage tab):

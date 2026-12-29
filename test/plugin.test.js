@@ -60,6 +60,16 @@ test('tools and subagent provider have DSH-compatible definitions and canonical 
     assert.equal(typeof tool.description, 'string');
     assert.equal(tool.parameters.type, 'object');
     assert.equal(typeof tool.output.render, 'function');
+    // DSH's createSuccessResult expects output.render to return an array of content blocks.
+    if (tool.name === 'kimi_work_usage' || tool.name === 'kimi_memory_sync' || tool.name === 'kimi_work_cancel') {
+      const sample = tool.name === 'kimi_work_usage'
+        ? { ok: true, usage: null, credits: null }
+        : tool.name === 'kimi_memory_sync'
+          ? { ok: true, target: 'kimi', facts: 1, stats: { addedItems: 1 } }
+          : { cancelled: false, message: 'noop' };
+      const out = tool.output.render({}, sample);
+      assert.ok(Array.isArray(out) && out.length > 0 && out.every((b) => b && b.type === 'text' && typeof b.text === 'string'), `${tool.name} render returns text content blocks`);
+    }
     assert.equal(typeof tool.execute, 'function');
     JSON.stringify(tool.parameters);
     JSON.stringify(tool.output.schema);

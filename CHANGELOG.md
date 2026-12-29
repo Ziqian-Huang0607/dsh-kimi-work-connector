@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- **Fixed `remember_in_kimi` / "Save to Kimi" facts never syncing to DeepSeek**: direct facts saved for Kimi were previously written into the loop-excluded `deepseek_sync` section (titled `DeepSeek Memory`), which `readKimiMemory` deliberately omits from `sourceItems` — so a subsequent `sync_both` read 0 Kimi source items and left the fact behind in the DeepSeek-sync section. Facts now go to a dedicated native Kimi **source** section `sections/kimi_saved_notes.md` (`## Saved Memory Notes`, registered before `deepseek_sync` in `sections.yaml`), which is injected into `about_user.md` for Kimi Work AND flows into DeepSeek's `kimi-memory-sync` block on `sync_both` — with zero echo back into `deepseek_sync`. `remember_in_kimi` results also report an accurate top-level `added` count and section file path.
+
 ## 0.7.1
 
 - **Fixed `kimi_memory_sync` tool result failing in DSH's pipeline**: `output.render` now returns DSH text content blocks (`[{ type: 'text', text }]` — matching `lib/tools.js`, `lib/usage-tools.js`, and `lib/swarm-tools.js`) instead of a bare string. Previously DSH wrote the memory to disk correctly and then failed building the tool result with `Error: content.some is not a function`, causing the model to see an error instead of success.

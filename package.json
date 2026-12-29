@@ -2,7 +2,7 @@
   "name": "dsh-kimi-work-connector",
   "displayName": "DSH Kimi Work Connector",
   "description": "Connect DeepSeek Harness to local Kimi Work (Kimi.app): native Kimi model selector with DSH tool bridge, cross-model Kimi Swarm multi-agent orchestration, live token/credit tracking, and bidirectional Kimi \u2194 DeepSeek memory sync.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "license": "MIT",
   "author": "Ziqian-Huang0607",
   "keywords": [

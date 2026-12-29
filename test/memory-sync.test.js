@@ -139,9 +139,21 @@ test('Kimi sync section budget respects inject_char_cap and remember() targets b
 
   const r = f.mgr.remember('kimi', ['User prefers dark mode in every editor']);
   assert.equal(r.ok, true);
+  assert.equal(r.added, 1);
   const k = readKimiMemory(f.vaultDir);
   assert.ok(k.profileChars <= k.cap + 200, `profile stays near cap (${k.profileChars}/${k.cap})`);
-  assert.ok(k.syncSectionItems.some((i) => i.includes('dark mode')));
+  assert.ok(k.sourceItems.some((i) => i.includes('dark mode')), 'remember(kimi) writes to a source section');
+  assert.ok(!k.syncSectionItems.some((i) => i.includes('dark mode')), 'remember(kimi) never writes into deepseek_sync');
+
+  // Remembered Kimi facts flow Kimi -> DeepSeek on sync_both and do not echo back into deepseek_sync.
+  f.mgr.sync('both');
+  const dAfterFirst = readDshMemory(f.agentsFile);
+  assert.ok(dAfterFirst.syncBlockItems.some((i) => i.includes('dark mode')), 'remembered Kimi fact synced into DSH block');
+  f.mgr.sync('both');
+  const dAfterSecond = readDshMemory(f.agentsFile);
+  assert.equal(dAfterSecond.syncBlockItems.filter((i) => i.includes('dark mode')).length, 1);
+  const kAfterSecond = readKimiMemory(f.vaultDir);
+  assert.ok(!kAfterSecond.syncSectionItems.some((i) => i.includes('dark mode')), 'no echo of Kimi saved fact into deepseek_sync');
 
   const r2 = f.mgr.remember('deepseek', ['User timezone is Asia/Shanghai']);
   assert.equal(r2.added, 1);

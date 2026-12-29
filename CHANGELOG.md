@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- Fixed **Kimi Work models selected in DSH's model picker failing to do autonomous work**:
+  - **Persistent per-workspace agent conversation**: each DSH workspace now reuses one dedicated Kimi Work conversation (persisted in `sessions.json` under `llm:<cwd>`) instead of creating an empty conversation per turn and deleting it afterwards. Follow-ups like `continue` or `now run the tests` work naturally with Kimi's native tool history; first-turn switch-over sends a compact bounded handoff summary (no 100KB DSH `run_code` SDK prompt or giant transcript replay).
+  - **Isolated kernel sessions**: connector LLM conversations now get their own unique `sessionKey` (`agent:main:dsh-kwc-*`) and explicit `clientInstructions` so they never attach to or share context with your main interactive `agent:main:main` Kimi kernel session.
+  - **Autonomous tool permissions**: turns default to `permissionMode: "auto"` and hold a scoped auto-approval lease (`bridge.acquireAutoApprove`) for the duration of the turn so Kimi tool-confirmation prompts never stall silently in a background conversation.
+  - **Model-switch notice filtering**: DSH's synthetic `[model changed: ...]` user-role notices are ignored when extracting the user's real message.
+  - **Usage & tool reporting**: stream now emits DSH `usage` chunks (`inputTokens`/`outputTokens`/`totalTokens`/`cacheReadTokens`) before `finish`; `summarizeToolParts` recognizes `'tool-call'` parts (hyphenated Kimi part kind) so tool activity is counted accurately.
+  - **Reliability**: timeout cancellations now resolve as `timeout` with a clear reason instead of racing into `cancelled`; transient `fetch failed` turns that produced no output or tool calls automatically retry once in a fresh conversation/kernel session; persistent conversations are cleaned up on adapter disposal (`adapter.dispose()` wired into plugin teardown).
+
 ## 0.5.2
 
 - Fixed composer dock usage pill wrapping/squeezing into a multi-line oval beside DSH native token pills: `UsageComposerBar` now enforces `whiteSpace: nowrap` and `flexShrink: 0` on the pill and its segments, uses a compact `Kimi <pct>` + 28px bar layout (plus live-activity dot), and moves the Today token total into the hover tooltip.

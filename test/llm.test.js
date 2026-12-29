@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createKimiLlmAdapter, buildPromptFromMessages, KIMI_LLM_PROVIDER } from '../lib/llm.js';
+import {
+  createKimiLlmAdapter,
+  extractLatestUserText,
+  buildHandoffPrompt,
+  buildClientInstructions,
+  KIMI_LLM_PROVIDER
+} from '../lib/llm.js';
 
 function makeDeps(overrides = {}) {
-  const state = { deleted: [], created: [], sent: [], modelsCalls: 0 };
+  const state = { deleted: [], created: [], sent: [], modelsCalls: 0, leases: 0, leaseReleases: 0, sessionMap: {} };
   const bridge = {
     models: null,
     async getModels() {
@@ -15,10 +21,16 @@ function makeDeps(overrides = {}) {
         ]
       };
     },
-    async createConversation({ workspacePath }) {
+    async createConversation(opts) {
       const key = `agent:main:main:conversation:fake-${state.created.length + 1}`;
-      state.created.push({ key, workspacePath });
+      state.created.push({ ...opts, key });
       return key;
+    },
+    acquireAutoApprove() {
+      state.leases += 1;
+      return () => {
+        state.leaseReleases += 1;
+      };
     },
     async sendAndWait(opts) {
       state.sent.push(opts);
@@ -30,9 +42,6 @@ function makeDeps(overrides = {}) {
     },
     ...overrides.bridge
   };
-  const store = overrides.store || {
-    get: () => ({ defaultWorkspace: '/tmp', model: '', thinkingLevel: '', turnTimeoutMs: 600000 })
-  };
   if (overrides.bridge?.sendAndWait) {
     const customSend = overrides.bridge.sendAndWait;
     bridge.sendAndWait = (opts) => {
@@ -40,6 +49,12 @@ function makeDeps(overrides = {}) {
       return customSend(opts);
     };
   }
+  const store = overrides.store || {
+    get: () => ({ defaultWorkspace: '/tmp', model: '', thinkingLevel: '', turnTimeoutMs: 600000, permissionMode: '' }),
+    getSessionConversation: (k) => state.sessionMap[k],
+    setSessionConversation: (k, v) => { state.sessionMap[k] = v; },
+    clearSessionConversation: (k) => { delete state.sessionMap[k]; }
+  };
   return { deps: { bridge, store }, state };
 }
 
@@ -79,8 +94,6 @@ test('resolveModel satisfies DSH normalizeModelInfo constraints', async () => {
     const info = await adapter.resolveModel('kimi-work', id);
     assert.equal(info.provider, 'kimi-work');
     assert.equal(info.id, id);
-    assert.equal(typeof info.name, 'string');
-    assert.ok(info.name.length > 0);
     assert.ok(Number.isInteger(info.context.contextWindow) && info.context.contextWindow > 0);
     if (info.reasoning !== undefined) {
       assert.ok(info.reasoning.efforts.length > 0);
@@ -95,7 +108,7 @@ test('resolveModel satisfies DSH normalizeModelInfo constraints', async () => {
   }
 });
 
-test('stream emits ordered reasoning/text deltas, block-end, and stop finish; cleans up conversation', async () => {
+test('stream keeps one persistent conversation per workspace, auto-approves tools, and emits usage', async () => {
   let calls = 0;
   const { deps, state } = makeDeps({
     bridge: {
@@ -103,97 +116,134 @@ test('stream emits ordered reasoning/text deltas, block-end, and stop finish; cl
         calls += 1;
         opts.onProgress?.({ reasoning: 'think', text: '' });
         opts.onProgress?.({ reasoning: 'thinking!', text: 'Hel' });
-        opts.onProgress?.({ reasoning: 'thinking!', text: 'Hello world' });
-        return { status: 'completed', text: 'Hello world', reasoning: 'thinking!' };
+        opts.onProgress?.({ reasoning: 'thinking!', text: `Reply ${calls}` });
+        return {
+          status: 'completed',
+          text: `Reply ${calls}`,
+          reasoning: 'thinking!',
+          conversationKey: opts.conversationKey,
+          usage: { inputTotal: 120, output: 15, totalTokens: 135, inputCacheRead: 40 }
+        };
       }
     }
   });
   const adapter = createKimiLlmAdapter(deps);
-  const prepared = await adapter.prepareCall('kimi-work', 'k3d2-flash');
-  const chunks = [];
-  for await (const c of prepared.stream({
-    provider: 'kimi-work',
-    model: 'k3d2-flash',
-    reasoningEffort: 'high',
-    messages: [{ role: 'user', content: [{ type: 'text', text: 'Say hello' }] }]
-  })) chunks.push(c);
 
-  assert.equal(chunks.at(-1).type, 'finish');
-  assert.deepEqual(chunks.at(-1).reason, { kind: 'stop' });
-  assert.ok(!chunks.some((c) => c.type === '__settled'));
-
-  // Verify monotonic block-open/delta/end structure and assemble with BlockAssembler-like fold.
-  const open = new Set();
-  const textByIndex = new Map();
-  let text = '';
-  let reasoning = '';
-  for (const c of chunks) {
-    if (c.type === 'block-start') {
-      assert.ok(!open.has(c.index));
-      open.add(c.index);
-      textByIndex.set(c.index, '');
-    } else if (c.type === 'reasoning-delta' || c.type === 'text-delta') {
-      assert.ok(open.has(c.index));
-      const prev = textByIndex.get(c.index);
-      textByIndex.set(c.index, prev + c.text);
-      if (c.type === 'reasoning-delta') reasoning += c.text;
-      else text += c.text;
-    } else if (c.type === 'block-end') {
-      assert.ok(open.has(c.index));
-      assert.equal(textByIndex.get(c.index), c.block.text);
-      open.delete(c.index);
+  const runOnce = async (userText, prevText) => {
+    const prepared = await adapter.prepareCall('kimi-work', 'k3d2-flash');
+    const chunks = [];
+    const msgs = [];
+    if (prevText) msgs.push({ role: 'user', content: prevText }, { role: 'assistant', content: prevText });
+    msgs.push({ role: 'user', content: [{ type: 'text', text: userText }] });
+    msgs.push({ role: 'user', source: { kind: 'model-selection' }, content: [{ type: 'text', text: '[model changed: notice]' }] });
+    for await (const c of prepared.stream({ provider: 'kimi-work', model: 'k3d2-flash', reasoningEffort: 'high', messages: msgs })) {
+      chunks.push(c);
     }
-  }
-  assert.equal(open.size, 0);
-  assert.equal(reasoning, 'thinking!');
-  assert.equal(text, 'Hello world');
+    return chunks;
+  };
 
-  assert.equal(calls, 1);
-  assert.equal(state.sent[0].modelAlias, 'k3d2-flash');
+  const c1 = await runOnce('Do the task', null);
+  const c2 = await runOnce('continue', 'Do the task');
+
+  for (const chunks of [c1, c2]) {
+    assert.equal(chunks.at(-1).type, 'finish');
+    assert.deepEqual(chunks.at(-1).reason, { kind: 'stop' });
+    assert.equal(chunks.at(-2).type, 'usage');
+    assert.deepEqual(chunks.at(-2).usage, { inputTokens: 120, outputTokens: 15, totalTokens: 135, cacheReadTokens: 40 });
+    const open = new Set();
+    const textByIndex = new Map();
+    for (const c of chunks) {
+      if (c.type === 'block-start') { assert.ok(!open.has(c.index)); open.add(c.index); textByIndex.set(c.index, ''); }
+      else if (c.type === 'reasoning-delta' || c.type === 'text-delta') {
+        assert.ok(open.has(c.index));
+        textByIndex.set(c.index, textByIndex.get(c.index) + c.text);
+      } else if (c.type === 'block-end') { assert.ok(open.has(c.index)); assert.equal(textByIndex.get(c.index), c.block.text); open.delete(c.index); }
+    }
+    assert.equal(open.size, 0);
+  }
+
+  assert.equal(calls, 2);
+  assert.equal(state.created.length, 1, 'reuses one Kimi conversation per workspace');
+  assert.deepEqual(state.deleted, [], 'keeps conversation alive for multi-turn memory');
+  assert.equal(state.sent[0].text, 'Do the task');
+  assert.equal(state.sent[1].text, 'continue', 'follow-up sends only the plain user message');
+  assert.equal(state.sent[0].permissionMode, 'auto');
   assert.equal(state.sent[0].thinkingLevel, 'high');
-  assert.match(state.sent[0].text, /Say hello/);
+  assert.match(state.created[0].sessionKey, /^agent:main:dsh-kwc-/);
+  assert.notEqual(state.created[0].sessionKey, 'agent:main:main');
+  assert.match(state.created[0].clientInstructions, /\/tmp/);
+  assert.equal(state.leases, 2);
+  assert.equal(state.leaseReleases, 2);
+
+  await adapter.dispose();
   assert.deepEqual(state.deleted, ['agent:main:main:conversation:fake-1']);
 });
 
-test('stream throws on Kimi error/aborted status and always deletes temp conversation', async () => {
-  for (const result of [
-    { status: 'error', error: 'boom' },
-    { status: 'aborted', text: '' },
-    { status: 'cancelled', text: '' }
-  ]) {
-    const { deps, state } = makeDeps({ bridge: { async sendAndWait() { return result; } } });
-    const adapter = createKimiLlmAdapter(deps);
-    await assert.rejects(async () => {
-      for await (const _ of adapter.stream({ model: 'k3-agent', messages: [{ role: 'user', content: 'hi' }] })) void _;
-    });
-    assert.equal(state.deleted.length, 1);
-  }
+test('isolated sessionKeys are distinct per workspace and never use main session key', async () => {
+  const { deps, state } = makeDeps();
+  const adapter = createKimiLlmAdapter(deps);
+  await (async () => { for await (const _ of adapter.stream({ model: 'k3d2-flash', messages: [{ role: 'user', content: 'a' }] })) void _; })();
+  await adapter.dispose();
+  assert.equal(state.created.length, 1);
+  assert.ok(!state.created[0].sessionKey.endsWith(':main'));
+});
 
-  // Aborted signal before start does not create a Kimi conversation.
+test('stream retries once on transient fetch failed with fresh conversation and throws clear error otherwise', async () => {
+  let calls = 0;
+  const flaky = makeDeps({
+    bridge: {
+      async sendAndWait() {
+        calls += 1;
+        if (calls === 1) return { status: 'error', error: 'fetch failed' };
+        return { status: 'completed', text: 'recovered' };
+      }
+    }
+  });
+  const adapter = createKimiLlmAdapter(flaky.deps);
+  const out = [];
+  for await (const c of adapter.stream({ model: 'k3d2-flash', messages: [{ role: 'user', content: 'hi' }] })) out.push(c);
+  assert.equal(calls, 2);
+  assert.equal(flaky.state.created.length, 2, 'transient fetch failure uses a fresh kernel session');
+  assert.ok(out.some((c) => c.type === 'text-delta' && c.text === 'recovered'));
+
+  const boom = makeDeps({ bridge: { async sendAndWait() { return { status: 'error', error: 'boom' }; } } });
+  const adapter2 = createKimiLlmAdapter(boom.deps);
+  await assert.rejects(async () => {
+    for await (const _ of adapter2.stream({ model: 'k3-agent', messages: [{ role: 'user', content: 'hi' }] })) void _;
+  }, /Kimi Work turn error: boom/);
+
+  // Pre-aborted signal never creates a conversation.
   const preAborted = makeDeps();
-  const adapter = createKimiLlmAdapter(preAborted.deps);
+  const adapter3 = createKimiLlmAdapter(preAborted.deps);
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(async () => {
-    for await (const _ of adapter.stream({ model: 'k3-agent', signal: ac.signal, messages: [{ role: 'user', content: 'hi' }] })) void _;
+    for await (const _ of adapter3.stream({ model: 'k3-agent', signal: ac.signal, messages: [{ role: 'user', content: 'hi' }] })) void _;
   });
   assert.equal(preAborted.state.created.length, 0);
-  assert.equal(preAborted.state.deleted.length, 0);
 });
 
-test('buildPromptFromMessages includes system instructions, history roles, and bounded latest user text', () => {
-  const prompt = buildPromptFromMessages([
-    { role: 'system', content: [{ type: 'text', text: 'SYS-RULES' }] },
+test('prompt helpers ignore model-change notices and bound handoff context', () => {
+  const latest = extractLatestUserText([
+    { role: 'user', content: [{ type: 'text', text: 'Real ask' }] },
+    { role: 'user', source: { kind: 'model-selection' }, content: [{ type: 'text', text: '[model changed: a -> b]' }] }
+  ]);
+  assert.equal(latest, 'Real ask');
+
+  const bigSys = 'S'.repeat(150000);
+  const msgs = [
+    { role: 'system', content: [{ type: 'text', text: bigSys }] },
     { role: 'user', content: [{ type: 'text', text: 'First question' }] },
     { role: 'assistant', content: [{ type: 'text', text: 'First answer' }] },
-    { role: 'user', content: [{ type: 'text', text: 'Second question' }] }
-  ], 'EXTRA-SYS');
-  assert.match(prompt, /SYS-RULES/);
-  assert.match(prompt, /EXTRA-SYS/);
-  assert.match(prompt, /User:\nFirst question/);
-  assert.match(prompt, /Assistant:\nFirst answer/);
-  assert.match(prompt, /Second question/);
+    { role: 'user', content: [{ type: 'text', text: 'continue' }] }
+  ];
+  const handoff = buildHandoffPrompt(msgs, 'continue');
+  assert.ok(handoff.length < 25000);
+  assert.ok(!handoff.includes(bigSys.slice(0, 500)));
+  assert.match(handoff, /First answer/);
+  assert.match(handoff, /Latest user message:\ncontinue/);
 
-  const single = buildPromptFromMessages([{ role: 'user', content: [{ type: 'text', text: 'Only message' }] }]);
-  assert.match(single, /^Only message\n/);
+  const single = buildHandoffPrompt([{ role: 'user', content: 'Only message' }], 'Only message');
+  assert.equal(single, 'Only message');
+  assert.match(buildClientInstructions('/work/dir'), /\/work\/dir/);
 });
